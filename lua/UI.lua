@@ -1087,3 +1087,9 @@ function UI.OnSecond()
 	end
 	if cardDirty then RenderCard() end
 end
+
+--@debug
+Rebuild = MC.Probe.Wrap( "ui.rebuildList", Rebuild )
+RenderList = MC.Probe.Wrap( "ui.renderList", RenderList )
+RenderCard = MC.Probe.Wrap( "ui.renderCard", RenderCard )
+--@end

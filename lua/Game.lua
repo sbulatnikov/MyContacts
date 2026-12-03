@@ -414,3 +414,10 @@ function G.Start()
 	ProcessRoster()
 	G.InitialScan()
 end
+
+--@debug
+ArenaRating = MC.Probe.Wrap( "read.ratings", ArenaRating )
+AddUnitInfo = MC.Probe.Wrap( "read.unitInfo", AddUnitInfo )
+ProcessRoster = MC.Probe.Wrap( "read.roster", ProcessRoster )
+SeenUnit = MC.Probe.Wrap( "read.seenUnit", SeenUnit )
+--@end
