@@ -203,14 +203,14 @@ click( "mc_target", "TargetBtn" )
 local tg = MC.DB.FindByName( "Целевой", MC.DB.DictId( "shard", "Нить судьбы" ) )
 check( tg and tg.man and tg.gs == 50000 and FIND( "CardNick" ).val == "Целевой", "цель: добавлен вручную, карточка открыта" )
 MC.UI.CloseCard() MC.UI.ShowWindow( false )
--- правый клик по кнопке аддона: карточка цели без главного окна; нет цели — подсказка, карточка закрыта
+-- правый клик по кнопке аддона: карточка цели без главного окна; нет цели — ошибка внутри главного окна
 click( "mc_main_right", "MCButton" )
 check( FIND( "CardWindow" ).visible and FIND( "CardNick" ).val == "Целевой" and not FIND( "MainWindow" ).visible,
 	"правый клик по кнопке: карточка цели, окно не открыто" )
 MC.UI.CloseCard()
 STATE.target = nil
 click( "mc_main_right", "MCButton" )
-check( not FIND( "CardWindow" ).visible and FIND( "TipText" ).val == "Нет цели", "правый клик без цели: подсказка «Нет цели»" )
+check( not FIND( "CardWindow" ).visible and FIND( "TargetError" ).val == "Нет цели" and FIND( "MainWindow" ).visible, "правый клик без цели: ошибка «Нет цели» внутри окна" )
 
 -- 13. Интерфейс: окно, фильтры, повторный клик, сброс, прокрутка
 for i = 1, 40 do
@@ -625,6 +625,27 @@ do
 end
 MC.MoveWindowPlaces()
 check( CONFIG.MyContacts[ "DnD:MyContacts.MainWindow" ].posX == 111, "повторный перенос ничего не меняет" )
+
+if MC.Probe then
+	local p = MC.Probe
+	p.perf.rows = {}
+	local f = p.Wrap( "test.slow", function( x ) PERF_NOW = PERF_NOW + 7 return x, nil, 3 end )
+	local a, b, c = f( 42 )
+	check( a == 42 and b == nil and c == 3 and p.perf.rows[ "test.slow" ].total == 7, "профиль измеряет время внутри кадра и сохраняет результаты" )
+	local before = #CHAT
+	p.PerfCommand( "/mc perf" )
+	check( #CHAT == before and logCount( 1, "PERF test.slow", "total_ms=7" ) == 1, "сводка только в журнале" )
+	p.PerfCommand( "/mc perf off" ) f( 1 )
+	check( p.perf.rows[ "test.slow" ] == nil, "выключенный профиль не собирает замеры" )
+	p.PerfCommand( "/mc perf on" ) f( 1 )
+	check( p.perf.rows[ "test.slow" ].n == 1, "повторное включение профиля" )
+	local logs = #LOG
+	p.PerfHealth( { sysName = "Other", timeMs = 5 } )
+	check( #LOG == logs, "чужие просадки игнорируются" )
+	p.PerfHealth( { sysName = "MyContacts", timeMs = 5, deltaFps = 50, maxDeltaFps = 60 } )
+	p.PerfHealth( { sysName = "MyContacts", timeMs = 5, deltaFps = 50, maxDeltaFps = 60 } )
+	check( #LOG == logs + 1 and logCount( logs + 1, "PERF ENGINE", "delta_fps=50" ) == 1, "просадка движка записана без потока повторов" )
+end
 
 print( fails == 0 and "ВСЁ ОК" or ( "ОШИБОК: " .. fails ) )
 os.exit( fails == 0 and 0 or 1 )   -- код выхода — для test/run.sh и проверок на GitHub

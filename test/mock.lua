@@ -149,3 +149,9 @@ matchMaking = {
 }
 CHAT_TYPE_WHISPER = 7
 WIDGET_ALIGN_LOW_ABS = 3
+
+object.IsPlayer = unit.IsPlayer
+unit.IsPlayer = function() error( "deprecated unit.IsPlayer" ) end
+
+PERF_NOW = 0
+common.GetLocalDateTimeMs = function() return PERF_NOW end

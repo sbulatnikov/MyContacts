@@ -167,10 +167,86 @@ function Probe.RatingCommand()
 	Rating( avatar.GetId(), "я сам" )
 	local id = avatar.GetTarget()
 	-- Ожидаем: цели может не быть, она могла уйти из видимости, быть не игроком или питомцем — пишем это
-	if id ~= nil and id ~= avatar.GetId() and object.IsExist( id ) and unit.IsPlayer( id ) and not unit.IsPet( id ) then
+	if id ~= nil and id ~= avatar.GetId() and object.IsExist( id ) and object.IsPlayer( id ) and not unit.IsPet( id ) then
 		Rating( id, "цель" )
 	else
 		MC.File( "рейтинг [цель]: в цели нет другого игрока" )
 	end
 	MC.Chat( "рейтинг арен (вы и цель) записан в Personal\\Logs\\mods.txt" )
+end
+
+--------------------------------------------------------------------------------
+-- Профиль: ограниченный набор счётчиков, сводка раз в 30 секунд, без вывода в чат.
+-- GetAbsTimeMs обновляется раз в кадр и НЕ измеряет длительность обработчика.
+-- Часы компьютера имеют миллисекундную точность; короткие вызовы могут дать 0.
+--------------------------------------------------------------------------------
+local perf = { active = true, rows = {}, since = nil, lastReport = 0 }
+Probe.perf = perf
+local function PerfNow() return common.GetLocalDateTimeMs() end
+
+-- Измеряемые функции возвращают не более трёх значений. Ошибки не перехватываем.
+function Probe.Wrap( name, fn )
+	return function( ... )
+		if not perf.active then return fn( ... ) end
+		local t = PerfNow()
+		local a, b, c = fn( ... )
+		local dt = math.max( 0, PerfNow() - t )
+		local r = perf.rows[ name ]
+		if not r then r = { n = 0, total = 0, peak = 0 } perf.rows[ name ] = r end
+		r.n, r.total, r.peak = r.n + 1, r.total + dt, math.max( r.peak, dt )
+		return a, b, c
+	end
+end
+
+function Probe.PerfReport()
+	local now = PerfNow()
+	local rows = {}
+	for name, r in pairs( perf.rows ) do rows[ #rows + 1 ] = { name = name, r = r } end
+	table.sort( rows, function( a, b ) return a.r.total > b.r.total end )
+	local win = MC.W( "MainWindow" )
+	MC.File( "PERF window_ms=" .. ( now - ( perf.since or now ) ) .. " records=" .. MC.DB.Count() ..
+		" ui=" .. tostring( win and win:IsVisible() ) .. " active=" .. tostring( perf.active ) ..
+		" clock=wall_ms inclusive=true" )
+	for i = 1, math.min( #rows, 10 ) do
+		local v = rows[ i ] local r = v.r
+		MC.File( "PERF " .. v.name .. " calls=" .. r.n .. " total_ms=" .. r.total .. " max_ms=" .. r.peak )
+	end
+	perf.rows, perf.since, perf.lastReport = {}, now, now
+end
+
+function Probe.PerfSecond()
+	if perf.active and PerfNow() - perf.lastReport >= 30000 then Probe.PerfReport() end
+end
+
+local lastHealth = nil
+function Probe.PerfHealth( p )
+	if MC.S( p.sysName ) ~= common.GetAddonName() then return end
+	local now = PerfNow()
+	if lastHealth and now - lastHealth < 10000 then return end
+	lastHealth = now
+	MC.File( "PERF ENGINE time_ms=" .. tostring( p.timeMs ) .. " delta_fps=" .. tostring( p.deltaFps ) ..
+		" max_delta_fps=" .. tostring( p.maxDeltaFps ) )
+end
+
+function Probe.PerfInstall()
+	perf.since, perf.lastReport = PerfNow(), PerfNow()
+	-- Подробные дампы отключаем только в этой сессии, сохранённую настройку не меняем.
+	MC.DEBUG = false
+	for _, name in ipairs( { "Load", "Flush", "Touch", "FindAllByName", "Cleanup" } ) do
+		MC.DB[ name ] = Probe.Wrap( "db." .. name, MC.DB[ name ] )
+	end
+	for _, name in ipairs( { "Render", "OnSecond", "OnTargetChanged" } ) do
+		MC.UI[ name ] = Probe.Wrap( "ui." .. name, MC.UI[ name ] )
+	end
+	common.RegisterEventHandler( Probe.PerfHealth, "EVENT_ADDON_REDUCE_PERFOMANCE" )
+	MC.File( "PERF enabled: summaries every 30s; verbose logging disabled; /mc perf, /mc perf off, /mc perf on" )
+end
+
+function Probe.PerfCommand( text )
+	if text == "/mc perf" then Probe.PerfReport() end
+	if text == "/mc perf off" then Probe.PerfReport() perf.active = false end
+	if text == "/mc perf on" then
+		perf.active, perf.rows = true, {}
+		perf.since, perf.lastReport = PerfNow(), PerfNow()
+	end
 end

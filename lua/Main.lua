@@ -99,6 +99,7 @@ local function OnSecond()
 	MC.tick = MC.tick + 1
 	G.OnSecond()
 	UI.OnSecond()
+	MC.Probe.PerfSecond() --@debug
 end
 
 local function OnSlash( p )
@@ -128,10 +129,12 @@ local function OnSlash( p )
 		if MC.DEBUG then MC.Probe.Report() end
 	end
 	if text == "/mc rating" then MC.Probe.RatingCommand() end
+	MC.Probe.PerfCommand( text )
 	--@end
 end
 
 local function On( ev, fn )
+	fn = MC.Probe.Wrap( "event." .. ev, fn ) --@debug
 	common.RegisterEventHandler( fn, ev )
 end
 
@@ -140,6 +143,7 @@ local function Start()
 	started = true
 	local t0 = MC.NowMs() --@debug
 	MC.Cfg.Load()
+	MC.Probe.PerfInstall() --@debug
 	DB.Load()
 	if MC.cfg.cleanup then
 		local n = DB.Cleanup( MC.cfg.cleanupDays, MC.cfg.maxPlain )
