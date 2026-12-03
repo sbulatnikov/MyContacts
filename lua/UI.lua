@@ -186,16 +186,10 @@ function UI.Init()
 	ui.cfTitle = W( "CfTitle" )
 	ui.cfText = W( "CfText" )
 	ui.cfOk = W( "CfOk" )
-	-- подсказка
-	ui.tip = W( "Tooltip" )
-	ui.tipText = W( "TipText" )
-	ui.tipBack = W( "TipBack" )
-	ui.tipWarn = W( "TipBackWarn" )
 
 	SetText( ui.searchHint, "Поиск по нику" )
 	Show( ui.main, false )
 	Show( ui.card, false )
-	Show( ui.tip, false )
 	Show( ui.menu, false )
 	Show( ui.confirm, false )
 	Show( ui.editorLayer, false )
@@ -398,7 +392,6 @@ end
 function UI.ShowWindow( on )
 	Show( ui.main, on )
 	if not on then
-		UI.HideTip()
 		Show( ui.menu, false )
 		UI.CloseCard()
 	else
@@ -638,38 +631,8 @@ local function Changed( r )
 end
 
 --------------------------------------------------------------------------------
--- Подсказки
+-- Обработчики интерфейса
 --------------------------------------------------------------------------------
-local tipLeft = 0
-local TIP_W = 300
-
-function UI.ShowTip( anchor, text, warn, seconds )
-	if not ui.tip or not anchor or not text then return end
-	local rect = anchor:GetRealRect()
-	-- Ожидаем: у скрытого виджета может не быть размеров — подсказку не показываем
-	if type( rect ) ~= "table" then return end
-	local lines = math.max( 1, math.ceil( MC.CharLen( text ) / 36 ) )
-	local h = lines * 18 + 14
-	local pl = ui.tip:GetPlacementPlain()
-	pl.alignX = WIDGET_ALIGN_LOW_ABS
-	pl.alignY = WIDGET_ALIGN_LOW_ABS
-	pl.posX = math.floor( rect.x1 )
-	pl.posY = math.floor( rect.y2 + 6 )
-	pl.sizeX = TIP_W
-	pl.sizeY = h
-	ui.tip:SetPlacementPlain( pl )
-	SetText( ui.tipText, text )
-	Show( ui.tipBack, not warn )
-	Show( ui.tipWarn, warn and true or false )
-	Show( ui.tip, true )
-	tipLeft = seconds or 8
-end
-
-function UI.HideTip()
-	Show( ui.tip, false )
-	tipLeft = 0
-end
-
 local function RowIndex( w, prefix )
 	local p = w
 	for _ = 1, 3 do
@@ -719,7 +682,6 @@ function UI.OnGear()
 	UI.view = UI.view == "settings" and "main" or "settings"
 	oldCount = nil
 	Show( ui.menu, false )
-	UI.HideTip()
 	listDirty = true
 	UI.Render()
 end
@@ -765,24 +727,26 @@ end
 
 -- Карточка игрока в цели; незнакомый игрок при этом записывается по нику.
 -- anchor — виджет, под которым показать причину, если карточку открыть нельзя.
-local function OpenTarget( anchor )
+local function OpenTarget()
 	local r, err = MC.Game.TargetRecord()
 	if r then
+		SetText( W( "TargetError" ), "" )
 		listDirty = true
 		UI.OpenCard( r )
 		UI.Render()
 	else
-		UI.ShowTip( anchor, err or "Нет цели", true, 3 )
+		SetText( W( "TargetError" ), err or "Нет цели" )
+		UI.ShowWindow( true )
 	end
 end
 
 function UI.OnTarget()
-	OpenTarget( ui.target )
+	OpenTarget()
 end
 
 -- Правый клик по кнопке аддона: карточка игрока в цели сразу, главное окно не открывается
 function UI.OnButtonTarget()
-	OpenTarget( ui.button )
+	OpenTarget()
 end
 
 local FILTER_KEYS = { FNeu = "neu", FNeg = "neg", FPos = "pos", FNotes = "notes", FRecent = "recent" }
@@ -1101,7 +1065,6 @@ function UI.OnWipe()
 			DB.Wipe()
 			oldCount = nil
 			Changed( nil )
-			MC.Chat( "база очищена" )
 		end )
 end
 
@@ -1116,10 +1079,6 @@ end
 -- Таймер
 --------------------------------------------------------------------------------
 function UI.OnSecond()
-	if tipLeft > 0 then
-		tipLeft = tipLeft - 1
-		if tipLeft <= 0 then UI.HideTip() end
-	end
 	-- сбор игроков меняет базу постоянно: сам список пересчитываем не чаще раза в 10 секунд
 	if ui.main and ui.main:IsVisible() and UI.view == "main" and builtVersion ~= DB.version and MC.tick % 10 == 0 then
 		UI.Render()

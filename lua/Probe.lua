@@ -167,7 +167,7 @@ function Probe.RatingCommand()
 	Rating( avatar.GetId(), "я сам" )
 	local id = avatar.GetTarget()
 	-- Ожидаем: цели может не быть, она могла уйти из видимости, быть не игроком или питомцем — пишем это
-	if id ~= nil and id ~= avatar.GetId() and object.IsExist( id ) and unit.IsPlayer( id ) and not unit.IsPet( id ) then
+	if id ~= nil and id ~= avatar.GetId() and object.IsExist( id ) and object.IsPlayer( id ) and not unit.IsPet( id ) then
 		Rating( id, "цель" )
 	else
 		MC.File( "рейтинг [цель]: в цели нет другого игрока" )

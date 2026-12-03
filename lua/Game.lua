@@ -148,7 +148,7 @@ local function SeenUnit( id, how, now )
 	if id == nil or id == myId then return end
 	-- Ожидаем: юнит из события или списка мог уже уйти из видимости — тогда пропускаем
 	if not object.IsExist( id ) then return end
-	if not unit.IsPlayer( id ) or unit.IsPet( id ) then return end
+	if not object.IsPlayer( id ) or unit.IsPet( id ) then return end
 	local name = S( object.GetName( id ) )
 	-- Ожидаем: ник бывает ещё не определён (пустая строка) — запишем при следующем появлении
 	if name == "" then return end
@@ -196,7 +196,7 @@ function G.TargetRecord()
 	local id = avatar.GetTarget()
 	if not id then return nil, "Нет цели" end
 	if id == myId then return nil, "В цели — вы сами" end
-	if not unit.IsPlayer( id ) then return nil, "Цель — не игрок" end
+	if not object.IsPlayer( id ) then return nil, "Цель — не игрок" end
 	local r = SeenUnit( id, "t" )
 	MC.Log( "цель: id=", id, "запись", r and r.k ) --@debug
 	if not r then return nil, "Не удалось прочитать данные цели" end
@@ -206,7 +206,7 @@ end
 -- Есть ли сейчас в цели другой игрок (для вида кнопки)
 function G.HasPlayerTarget()
 	local id = avatar.GetTarget()
-	return id ~= nil and id ~= myId and unit.IsPlayer( id ) and true or false
+	return id ~= nil and id ~= myId and object.IsPlayer( id ) and true or false
 end
 
 --------------------------------------------------------------------------------
@@ -338,7 +338,7 @@ end
 local function AddUnitInfo( info, id )
 	if id == nil or id == myId then return info end
 	-- Ожидаем: автор далеко или уже ушёл из видимости — данные юнита не читаем
-	if not object.IsExist( id ) or not unit.IsPlayer( id ) then return info end
+	if not object.IsExist( id ) or not object.IsPlayer( id ) then return info end
 	info.fac, info.cls, info.gs = FactionOf( id ), ClassOf( id ), GearScore( id )
 	info.guild, info.rank = GuildOf( id )
 	info.a3, info.a6 = ArenaRating( id )
