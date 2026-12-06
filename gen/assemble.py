@@ -72,3 +72,7 @@ walk(os.path.join(OUT, 'AddonDesc.(UIAddon).xdb'))
 orphans = [f for f in os.listdir(os.path.join(OUT, 'Widgets')) if f.endswith('.xdb') and os.path.join(OUT, 'Widgets', f) not in seen]
 print('broken refs:', bad, '| orphan widgets:', orphans)
 print('files:', sum(len(fs) for _, _, fs in os.walk(OUT)))
+
+# The panel clones this descriptor, including its static texture.
+import panel_icon
+panel_icon.apply(OUT)
