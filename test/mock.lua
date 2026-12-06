@@ -34,6 +34,7 @@ EVENTS, REACTIONS = {}, {}
 NOW = 100000
 DATE = { y = 2026, m = 11, d = 13, h = 21, min = 40, s = 0 }
 common = {
+	GetAddonInfo = function() return false end,
 	GetAddonName = function() return "MyContacts" end,
 	RegisterEventHandler = function( f, ev ) local prev = EVENTS[ ev ] EVENTS[ ev ] = prev and function( p ) prev( p ) f( p ) end or f end,
 	RegisterReactionHandler = function( f, r ) REACTIONS[ r ] = f end,
