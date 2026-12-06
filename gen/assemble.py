@@ -49,6 +49,10 @@ open(os.path.join(OUT, 'AddonDesc.(UIAddon).xdb'), 'w', encoding='utf-8').write(
 # имя аддона в игре — всегда с версией: «MyContacts v<версия>»
 open(os.path.join(OUT, 'Texts', 'AddonName.txt'), 'wb').write(b'\xff\xfe' + ('MyContacts v' + VERSION).encode('utf-16-le'))
 
+# Создаём иконку до проверки ресурсов и выхода из сборщика.
+import panel_icon
+panel_icon.apply(OUT)
+
 bad = 0
 for root, _, files in os.walk(OUT):
     for f in files:
@@ -72,7 +76,3 @@ walk(os.path.join(OUT, 'AddonDesc.(UIAddon).xdb'))
 orphans = [f for f in os.listdir(os.path.join(OUT, 'Widgets')) if f.endswith('.xdb') and os.path.join(OUT, 'Widgets', f) not in seen]
 print('broken refs:', bad, '| orphan widgets:', orphans)
 print('files:', sum(len(fs) for _, _, fs in os.walk(OUT)))
-
-# The panel clones this descriptor, including its static texture.
-import panel_icon
-panel_icon.apply(OUT)
