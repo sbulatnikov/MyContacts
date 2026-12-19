@@ -492,22 +492,17 @@ X.panel('CardLine', PL(12, 160, CW - 24, 1), back=LINE_TEX, transparent=True)
 LEFT_W = 300
 fields = []
 for i, nm in enumerate(('FGuild', 'FRank', 'FUid')):
-    y = 172 + i * 26
-    tv(nm + 'Label', 12, y, 150, 24, 'Small3', transparent=False, pointing=None)
-    tv(nm + 'Value', 120, y, LEFT_W - 120, 24, 'Value', transparent=False, pointing=None)
+    y = 172 + i * 23
+    tv(nm + 'Label', 12, y, 150, 23, 'Small3', transparent=False, pointing=None)
+    tv(nm + 'Value', 120, y, LEFT_W - 120, 23, 'Value', transparent=False, pointing=None)
     fields += [nm + 'Label.(WidgetTextView).xdb', nm + 'Value.(WidgetTextView).xdb']
-# рейтинг арен 3х3 и 6х6 — две строки под полями, всегда на своих местах (нет рейтинга — «нет данных»),
-# поэтому карточка не меняет раскладку от игрока к игроку. В строке шириной 288 px (x 12..300):
-#   подпись «3х3» 28 px · счёт (главное, цветом акцента) 46 px · «#312 25/40(63%)» — до правого края.
-# Даты в строке нет. Тексты — lua/UI.lua (ArenaTexts).
-# Место под эти строки: блоки «Ники» и «Гильдии» сдвинуты вниз на 52 px, а строк в «Гильдии» стало 4 вместо 5
-# (остальное — колесом), иначе список гильдий наезжал бы на кнопку «Удалить из базы» (y = 616).
-ARENA_Y, ARENA_STEP = 250, 26
-for i, nm in enumerate(('FA3', 'FA6')):
-    y = ARENA_Y + i * ARENA_STEP
-    tv(nm + 'Label', 12, y, 28, 24, 'Small3')
-    tv(nm + 'Score', 42, y, 46, 24, 'Score')
-    tv(nm + 'Info', 90, y, LEFT_W - 90, 24, 'Small3')
+# Шесть строк по 23 px до истории ников (y = 312).
+for i, nm in enumerate(('FA3', 'FA6', 'FZ3')):
+    y = 172 + (3 + i) * 23
+    score_x = 100 if nm == 'FZ3' else 42
+    tv(nm + 'Label', 12, y, score_x - 14, 23, 'Small3')
+    tv(nm + 'Score', score_x, y, 46, 23, 'Score')
+    tv(nm + 'Info', score_x + 48, y, LEFT_W - score_x - 48, 23, 'Small3')
     fields += [nm + s + '.(WidgetTextView).xdb' for s in ('Label', 'Score', 'Info')]
 # ники и гильдии: первая строка — текущее, остальные — история (прокрутка колесом)
 NAME_ROWS, GUILD_ROWS = 4, 4

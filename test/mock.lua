@@ -133,6 +133,7 @@ guild = {
 -- false вместо ответа (RATING[ id ] = false или RATING[ id ][ тип ] = false) — игра вернула nil.
 -- Запрос при IsRatingPvPScoreAvailable() == false здесь — ошибка: аддон обязан проверять заранее.
 ENUM_RatingArenaType_3x3, ENUM_RatingArenaType_6x6, ENUM_RatingArenaType_HPI = 0, 1, 2
+ENUM_RatingArenaType_3x3_Shuffle = 4
 RATING = {}
 RATING_CALLS = 0
 matchMaking = {

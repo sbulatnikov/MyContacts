@@ -86,7 +86,7 @@ function Probe.Report()
 end
 
 --------------------------------------------------------------------------------
--- Рейтинг арен 3х3 и 6х6: что отдаёт matchMaking.GetRatingPvPScoreByUnitId.
+-- Рейтинг арен 3х3, 6х6 и «Зарубы»: что отдаёт matchMaking.GetRatingPvPScoreByUnitId.
 -- Проверка в игре (около 200 игроков) закончена: данные приходят сразу для любого игрока рядом,
 -- своей и чужой фракции, без осмотра и без задержки; у игрока без игр — сезон с нулями.
 -- Рейтинг записывает Game.lua, а здесь осталась команда /mc rating: полный ответ игры
@@ -99,6 +99,7 @@ local function Arenas()
 	return {
 		{ "3x3", ENUM_RatingArenaType_3x3 },
 		{ "6x6", ENUM_RatingArenaType_6x6 },
+		{ "3x3_Shuffle", ENUM_RatingArenaType_3x3_Shuffle },
 	}
 end
 
@@ -153,7 +154,7 @@ end
 function Probe.RatingApi()
 	MC.File( "  рейтинг: IsRatingPvPScoreAvailable -> " .. tostring( matchMaking.IsRatingPvPScoreAvailable() ) ..
 		", ENUM_RatingArenaType 3x3=" .. tostring( ENUM_RatingArenaType_3x3 ) .. " 6x6=" .. tostring( ENUM_RatingArenaType_6x6 ) ..
-		" HPI=" .. tostring( ENUM_RatingArenaType_HPI ) )
+		" HPI=" .. tostring( ENUM_RatingArenaType_HPI ) .. " 3x3_Shuffle=" .. tostring( ENUM_RatingArenaType_3x3_Shuffle ) )
 end
 
 -- /mc rating: вы сами и текущая цель
