@@ -1,0 +1,75 @@
+{
+  "$schema": "https://raw.githubusercontent.com/Allods-Open-Addons/registry/main/schemas/1.0.0/addon-manifest.schema.json",
+  "schema": {
+    "version": "1.0.0"
+  },
+  "name": "MyContacts",
+  "status": "beta",
+  "authors": [
+    {
+      "name": "NoMercy",
+      "github": "sbulatnikov"
+    }
+  ],
+  "license": {
+    "id": "MIT",
+    "file": "LICENSE"
+  },
+  "description": {
+    "short": {
+      "ru": "Ведите заметки об игроках, отслеживайте смену ников и получайте предупреждения."
+    },
+    "full": {
+      "ru": "release/description.html"
+    }
+  },
+  "tags": [
+    {
+      "ru": "игроки"
+    },
+    {
+      "ru": "общение"
+    },
+    {
+      "ru": "заметки"
+    },
+    {
+      "ru": "гильдия"
+    },
+    {
+      "ru": "поиск"
+    },
+    {
+      "ru": "история ников"
+    },
+    {
+      "ru": "контакты"
+    },
+    {
+      "ru": "отметки"
+    }
+  ],
+  "assets": {
+    "images": {
+      "main": "release/registry/cover.png",
+      "icon": "release/registry/icon.png",
+      "carousel": [
+        "release/registry/slide-1.png",
+        "release/registry/slide-2.png",
+        "release/registry/slide-3.png"
+      ]
+    },
+    "docs": {
+      "readme": "README.md"
+    }
+  },
+  "release": {
+    "asset": "MyContacts.pak"
+  },
+  "changelog": {
+    "ru": "release/changes.md"
+  },
+  "configs": [
+    "MyContacts"
+  ]
+}
