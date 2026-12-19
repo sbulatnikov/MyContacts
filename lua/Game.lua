@@ -5,7 +5,7 @@
 -- Новые записи — только с постоянным ID: группа, отряд, личка (входящая и исходящая),
 -- любой канал чата (настройка collectChat).
 -- Рядом, цель, осмотр — только обновляют тех, кто уже есть в базе.
--- Рейтинг арен 3х3 и 6х6 читается там же и по тем же правилам, что рейтинг экипировки:
+-- Рейтинг арен 3х3, 6х6 и «Зарубы» читается там же и по тем же правилам, что рейтинг экипировки:
 -- при встрече, у игрока рядом; сам по себе новых записей не создаёт.
 --------------------------------------------------------------------------------
 MC.Game = {}
@@ -88,6 +88,8 @@ local function Count( v )
 end
 
 local function ArenaSeason( arena, id )
+	-- Ожидаем: старый клиент без «Зарубы» — не запрашиваем неизвестный тип арены
+	if arena == nil then return nil end
 	local info = matchMaking.GetRatingPvPScoreByUnitId( arena, id )
 	-- Ожидаем: nil, если игра не дала данных («table or nil» в документации) — прежнее значение в базе остаётся
 	if type( info ) ~= "table" then return nil end
@@ -96,12 +98,13 @@ local function ArenaSeason( arena, id )
 	return { s = Count( season.score ), t = Count( season.top ), g = Count( season.over_game ), w = Count( season.wins ) }
 end
 
--- Рейтинг игрока рядом на аренах 3х3 и 6х6 (прошлый сезон игра не отдаёт, «Двоеборье» не записываем)
+-- Рейтинг игрока рядом на аренах 3х3, 6х6 и в «Зарубе» (прошлый сезон игра не отдаёт, «Двоеборье» не записываем)
 local function ArenaRating( id )
 	-- Ожидаем: в части активностей рейтинг аддонам недоступен (так в документации
 	-- matchMaking.GetRatingPvPScoreByUnitId) — проверяем IsRatingPvPScoreAvailable и не запрашиваем
-	if not matchMaking.IsRatingPvPScoreAvailable() then return nil, nil end
-	return ArenaSeason( ENUM_RatingArenaType_3x3, id ), ArenaSeason( ENUM_RatingArenaType_6x6, id )
+	if not matchMaking.IsRatingPvPScoreAvailable() then return nil, nil, nil end
+	return ArenaSeason( ENUM_RatingArenaType_3x3, id ), ArenaSeason( ENUM_RatingArenaType_6x6, id ),
+		ArenaSeason( ENUM_RatingArenaType_3x3_Shuffle, id )
 end
 
 -- Гильдия и ранг игрока рядом: строка гильдии ("" — без гильдии) и ранг; nil — игра данных не дала
@@ -166,10 +169,10 @@ local function SeenUnit( id, how, now )
 	-- если класс и гильдия уже известны: запись из группы или лички заполняется при первой встрече рядом
 	if how == "n" and now - ( known.seen or 0 ) < 10 and ( known.cls or 0 ) ~= 0 and known.g ~= nil then return known end
 	local gname, grank = GuildOf( id )
-	local a3, a6 = ArenaRating( id )
+	local a3, a6, z3 = ArenaRating( id )
 	local r, isNew, old = DB.Touch( {
 		name = name, shard = shard, fac = FactionOf( id ), cls = ClassOf( id ), gs = GearScore( id ), how = how or "n",
-		guild = gname, rank = grank, a3 = a3, a6 = a6,
+		guild = gname, rank = grank, a3 = a3, a6 = a6, z3 = z3,
 	}, now )
 	return Touched( r, isNew, old )
 end
@@ -249,9 +252,8 @@ local function ProcessRoster()
 	for _, m in ipairs( Members() ) do
 		local l = MC.Lower( m.name )
 		new[ l ] = true
-		-- Ожидаем: участник может быть далеко — у него нет id или объекта не видно; тогда данные юнита
-		-- не читаем, а сервер ищем по базе
-		local near = m.id ~= nil and object.IsExist( m.id )
+		-- Ожидаем: объект участника недоступен или не является игроком — пропускаем чтение данных юнита
+		local near = m.id ~= nil and object.IsExist( m.id ) and object.IsPlayer( m.id )
 		local shard = near and S( unit.GetPlayerShardName( m.id ) ) or ""
 		if shard == "" then shard = ResolveShard( m.name ) end
 		local isJoin = not silent and not roster[ l ]
@@ -262,7 +264,7 @@ local function ProcessRoster()
 			info.cls = ClassOf( m.id ) or ( m.cls and CLASS_RU[ string.upper( S( m.cls ) ) ] )
 			info.gs = GearScore( m.id )
 			info.guild, info.rank = GuildOf( m.id )
-			info.a3, info.a6 = ArenaRating( m.id )
+			info.a3, info.a6, info.z3 = ArenaRating( m.id )
 		end
 		local r, isNew, old = DB.Touch( info, now )
 		Touched( r, isNew, old )
@@ -341,7 +343,7 @@ local function AddUnitInfo( info, id )
 	if not object.IsExist( id ) or not object.IsPlayer( id ) then return info end
 	info.fac, info.cls, info.gs = FactionOf( id ), ClassOf( id ), GearScore( id )
 	info.guild, info.rank = GuildOf( id )
-	info.a3, info.a6 = ArenaRating( id )
+	info.a3, info.a6, info.z3 = ArenaRating( id )
 	return info
 end
 

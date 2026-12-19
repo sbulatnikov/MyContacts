@@ -67,6 +67,19 @@ STATE.group = { { name = "Хмурыйпёс", uid = UID( "h1" ) } }
 EVENTS.EVENT_GROUP_MEMBER_ADDED( {} ) second()
 check( chatHas( "Игрок \"Хмурыйпёс\" помечен негативным" ), "группа: предупреждение по ID" )
 check( #MC.Game.groupNegative == 1, "кнопка: отрицательный в группе" )
+do
+	local before = RATING_CALLS
+	UNITS[ 12 ] = { npc = true }
+	STATE.group[ 1 ].id = 12
+	EVENTS.EVENT_GROUP_CHANGED( {} ) second()
+	check( RATING_CALLS == before, "группа: не запрашиваем рейтинг объекта, который не является игроком" )
+	UNITS[ 12 ] = nil
+	STATE.group[ 1 ].id = 10
+	RATING[ 10 ] = { [ ENUM_RatingArenaType_3x3_Shuffle ] = { currentSeason = { score = 1234, over_game = 5, wins = 3, top = 50 } } }
+	EVENTS.EVENT_GROUP_CHANGED( {} ) second()
+	check( r.z3 and r.z3.s == 1234, "группа: читаем рейтинг Зарубы у доступного игрока" )
+	STATE.group[ 1 ].id, RATING[ 10 ] = nil, nil
+end
 local n0 = #CHAT
 EVENTS.EVENT_GROUP_CHANGED( {} ) second()
 check( #CHAT == n0, "группа: повторного предупреждения нет, пока он в группе" )
@@ -289,8 +302,8 @@ if MC.Probe then
 		"рейтинг: команда /mc rating — я и цель" )
 	check( logCount( from, "3x3 (тип=0): currentSeason={ over_game=40 wins=25 score=1500 top=12 timeSpentMs=3600000 difficulty=W\"Золото\" }" ) == 1,
 		"рейтинг: все поля текущего сезона" )
-	check( logCount( from, "lastSeason=nil" ) == 3 and logCount( from, "6x6 (тип=1): nil" ) == 1 and logCount( from, "(нет в документации) extra=7" ) == 1
-		and logCount( from, "currentSeason={ over_game=0 wins=0 score=0 top=0 timeSpentMs=0 difficulty=nil }" ) == 2,
+	check( logCount( from, "lastSeason=nil" ) == 5 and logCount( from, "6x6 (тип=1): nil" ) == 1 and logCount( from, "(нет в документации) extra=7" ) == 1
+		and logCount( from, "currentSeason={ over_game=0 wins=0 score=0 top=0 timeSpentMs=0 difficulty=nil }" ) == 4,
 		"рейтинг: nil для сезона и арены, сезон с нулями, лишнее поле отмечено" )
 	second( 10 )
 	check( logCount( from, "рейтинг [" ) == 2, "рейтинг: повторов через 3 и 10 с больше нет" )
@@ -504,7 +517,7 @@ check( MC.DB.FindByName( "Аренщик", MC.DB.DictId( "shard", SH ) ) == nil 
 local logFrom = #LOG + 1
 local ar = meet( 60, "Аренщик", "a1", "MAGE" )
 check( ar and same( ar.a3, 987, 312, 40, 25 ) and ar.a3.at == T0 and ar.a6 == nil, "рейтинг: записан при встрече известного игрока, момент чтения — время встречи" )
-check( RATING_CALLS == calls + 2, "рейтинг: по одному запросу на арену (" .. ( RATING_CALLS - calls ) .. ")" )
+check( RATING_CALLS == calls + 3, "рейтинг: по одному запросу на арену (" .. ( RATING_CALLS - calls ) .. ")" )
 if MC.Probe then
 	check( logCount( logFrom, "рейтинг арены a3 изменился: Аренщик", "было: нет стало: счёт 987, место 312, игр 40, побед 25" ) == 1
 		and logCount( logFrom, "рейтинг арены" ) == 1, "рейтинг: изменение записано в журнал одной строкой" )
@@ -522,7 +535,7 @@ STATE.target = 60
 MC.Game.TargetRecord() MC.DB.Flush()      -- первая встреча «в цели» меняет вид встречи, вторая уже ничего не меняет
 calls = RATING_CALLS
 MC.Game.TargetRecord()
-check( RATING_CALLS == calls + 2 and not MC.DB.IsDirty() and ar.a3.at == T0, "рейтинг: перечитан с теми же числами — база не тронута" )
+check( RATING_CALLS == calls + 3 and not MC.DB.IsDirty() and ar.a3.at == T0, "рейтинг: перечитан с теми же числами — база не тронута" )
 STATE.target = nil
 see( 15 )
 check( ar.a3.at == T0, "рейтинг: при тех же числах момент чтения не обновляется при каждой встрече" )
@@ -534,6 +547,7 @@ check( MC.DB.IsDirty() and ar.a3.at == T0 + 1440 and same( ar.a3, 987, 312, 40, 
 check( logCount( logFrom, "рейтинг арены" ) == 0, "рейтинг: без изменения чисел в журнал ничего не пишется" )
 -- числа изменились (место меняется и без игр): новое значение и новый момент
 RATING[ 60 ][ A3 ] = games( 987, 298, 40, 25 )
+RATING[ 60 ][ ENUM_RatingArenaType_3x3_Shuffle ] = games( 1610, 17, 10, 7 )
 RATING[ 60 ][ A6 ] = games( 1432, 1205, 150, 80 )
 local T2 = see( 3000 )
 check( same( ar.a3, 987, 298, 40, 25 ) and ar.a3.at == T2 and same( ar.a6, 1432, 1205, 150, 80 ) and ar.a6.at == T2, "рейтинг: изменившиеся числа записаны с новым моментом" )
@@ -553,14 +567,14 @@ STATE.ratingAvailable = true
 RATING[ 60 ] = false
 calls = RATING_CALLS
 see( 3040 )
-check( RATING_CALLS == calls + 2 and same( ar.a3, 987, 298, 40, 25 ) and same( ar.a6, 1432, 1205, 150, 80 ), "рейтинг: ответ nil — прежнее значение сохранено" )
-RATING[ 60 ] = { [ A3 ] = false, [ A6 ] = games( 1440, 1190, 151, 81 ) }
+check( RATING_CALLS == calls + 3 and same( ar.a3, 987, 298, 40, 25 ) and same( ar.a6, 1432, 1205, 150, 80 ), "рейтинг: ответ nil — прежнее значение сохранено" )
+RATING[ 60 ] = { [ ENUM_RatingArenaType_3x3_Shuffle ] = false, [ A3 ] = false, [ A6 ] = games( 1440, 1190, 151, 81 ) }
 see( 3060 )
 check( same( ar.a3, 987, 298, 40, 25 ) and same( ar.a6, 1440, 1190, 151, 81 ), "рейтинг: nil по одной арене не мешает записать другую" )
 -- запись и загрузка; незнакомые поля хвоста по-прежнему сохраняются
 MC.DB.Flush()
 line = stored( ar.k )
-check( fields( line ) == 17 and string.find( line, "|a3=987,298,40,25," .. T2 .. "|a6=1440,1190,151,81," .. ( T2 + 60 ), 1, true ) ~= nil, "рейтинг: обе арены в хвосте записи (" .. tostring( line ) .. ")" )
+check( fields( line ) == 18 and string.find( line, "|a3=987,298,40,25," .. T2 .. "|a6=1440,1190,151,81," .. ( T2 + 60 ), 1, true ) ~= nil, "рейтинг: три арены в хвосте записи (" .. tostring( line ) .. ")" )
 local _, arChunk = stored( ar.k )
 CONFIG[ arChunk ][ ar.k ] = line .. "|q9=1850"
 MC.DB.Load()
@@ -572,13 +586,18 @@ MC.UI.OpenCard( ar )
 local function arenaRow( name ) return FIND( name .. "Label" ).val, FIND( name .. "Score" ).val, FIND( name .. "Info" ).val end
 local l3, s3, i3 = arenaRow( "FA3" )
 local l6, s6, i6 = arenaRow( "FA6" )
+do
+	local label, score, info = arenaRow( "FZ3" )
+	check( same( ar.z3, 1610, 17, 10, 7 ) and ar.z3.at == T2 and label == "Заруба 3х3" and score == "1 610" and info == "#17 7/10(70%)",
+		"Заруба: отдельный рейтинг пережил ответ nil и загрузку базы, показан в карточке" )
+end
 print( "  карточка: " .. table.concat( { l3, s3, i3 }, " | " ) .. "  //  " .. table.concat( { l6, s6, i6 }, " | " ) )
 check( l3 == "3х3" and s3 == "987" and i3 == "#298 25/40(63%)", "карточка: рейтинг 3х3 — счёт, #место, победы/игры(доля побед)" )
 check( l6 == "6х6" and s6 == "1 440" and i6 == "#1190 81/151(54%)", "карточка: рейтинг 6х6 — большие числа" )
 -- новый сезон: пришли нули — прежний рейтинг убран, в карточке «нет данных»
 RATING[ 60 ] = { [ A3 ] = games( 0, 0, 0, 0 ) }
 see( 3080 )
-check( ar.a3 == nil and ar.a6 == nil and MC.DB.IsDirty(), "рейтинг: нули стирают прежнее значение" )
+check( ar.a3 == nil and ar.a6 == nil and ar.z3 == nil and MC.DB.IsDirty(), "рейтинг: нули стирают прежнее значение" )
 second()
 l3, s3, i3 = arenaRow( "FA3" )
 check( s3 == "—" and i3 == "нет данных" and FIND( "FA6Info" ).val == "нет данных" and FIND( "FA6Label" ).val == "6х6",
@@ -600,7 +619,14 @@ MC.DB.Flush()
 check( stored( ar.k ) == "Аренщик|1|1|" .. T0 .. "|0|g|30000|" .. T0 .. "|0x6131|" .. MC.DB.DictId( "cls", "Маг" ) .. "|" .. T0 .. "|0|0|" .. T0 .. "||c=" .. MC.DB.DictId( "cls", "Друид" ),
 	"запись 0.9.4: после перезаписи строка та же, лишних полей нет" )
 RATING[ 60 ] = { [ A6 ] = games( 15, 0, 1, 0 ) }
-see( 3100 )
+do
+	local shuffle = ENUM_RatingArenaType_3x3_Shuffle
+	ENUM_RatingArenaType_3x3_Shuffle = nil
+	calls = RATING_CALLS
+	see( 3100 )
+	check( RATING_CALLS == calls + 2 and ar.z3 == nil, "старый клиент: без Зарубы запрошены только две арены" )
+	ENUM_RatingArenaType_3x3_Shuffle = shuffle
+end
 MC.UI.OpenCard( ar )
 check( same( ar.a6, 15, 0, 1, 0 ) and ar.a3 == nil and FIND( "FA6Info" ).val == "#— 0/1(0%)" and FIND( "FA6Score" ).val == "15",
 	"запись 0.9.4: рейтинг дописан при встрече; места ещё нет — прочерк" )
