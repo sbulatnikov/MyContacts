@@ -67,6 +67,19 @@ STATE.group = { { name = "Хмурыйпёс", uid = UID( "h1" ) } }
 EVENTS.EVENT_GROUP_MEMBER_ADDED( {} ) second()
 check( chatHas( "Игрок \"Хмурыйпёс\" помечен негативным" ), "группа: предупреждение по ID" )
 check( #MC.Game.groupNegative == 1, "кнопка: отрицательный в группе" )
+do
+	local before = RATING_CALLS
+	UNITS[ 12 ] = { npc = true }
+	STATE.group[ 1 ].id = 12
+	EVENTS.EVENT_GROUP_CHANGED( {} ) second()
+	check( RATING_CALLS == before, "группа: не запрашиваем рейтинг объекта, который не является игроком" )
+	UNITS[ 12 ] = nil
+	STATE.group[ 1 ].id = 10
+	RATING[ 10 ] = { [ ENUM_RatingArenaType_3x3_Shuffle ] = { currentSeason = { score = 1234, over_game = 5, wins = 3, top = 50 } } }
+	EVENTS.EVENT_GROUP_CHANGED( {} ) second()
+	check( r.z3 and r.z3.s == 1234, "группа: читаем рейтинг Зарубы у доступного игрока" )
+	STATE.group[ 1 ].id, RATING[ 10 ] = nil, nil
+end
 local n0 = #CHAT
 EVENTS.EVENT_GROUP_CHANGED( {} ) second()
 check( #CHAT == n0, "группа: повторного предупреждения нет, пока он в группе" )

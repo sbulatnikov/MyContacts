@@ -252,9 +252,8 @@ local function ProcessRoster()
 	for _, m in ipairs( Members() ) do
 		local l = MC.Lower( m.name )
 		new[ l ] = true
-		-- Ожидаем: участник может быть далеко — у него нет id или объекта не видно; тогда данные юнита
-		-- не читаем, а сервер ищем по базе
-		local near = m.id ~= nil and object.IsExist( m.id )
+		-- Ожидаем: объект участника недоступен или не является игроком — пропускаем чтение данных юнита
+		local near = m.id ~= nil and object.IsExist( m.id ) and object.IsPlayer( m.id )
 		local shard = near and S( unit.GetPlayerShardName( m.id ) ) or ""
 		if shard == "" then shard = ResolveShard( m.name ) end
 		local isJoin = not silent and not roster[ l ]

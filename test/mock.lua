@@ -107,7 +107,7 @@ object = {
 	IsEnemy = function( id ) return id ~= ME.id and UNITS[ id ].fac ~= ME.fac end,
 }
 unit = {
-	IsPlayer = function( id ) return id == ME.id or UNITS[ id ] ~= nil end,
+	IsPlayer = function( id ) return id == ME.id or ( UNITS[ id ] ~= nil and not UNITS[ id ].npc ) end,
 	IsPet = function() return false end,
 	GetPlayerShardName = function( id ) return WSt( UNITS[ id ] and UNITS[ id ].shard or "Нить судьбы" ) end,
 	GetFactionId = function( id ) local u = id == ME.id and ME or UNITS[ id ] return { GetInfo = function() return { name = WSt( u.fac ) } end } end,
@@ -119,7 +119,7 @@ mission = { GetShardName = function() return WSt( "Нить судьбы" ) end 
 cartographer = { GetCurrentZoneInfo = function() return { zoneName = WSt( STATE.zone or "Новоград" ) } end }
 group = { GetMembers = function()
 	local t = { { name = WSt( ME.name ) } }
-	for _, m in ipairs( STATE.group ) do t[ #t + 1 ] = { name = WSt( m.name ), uniqueId = m.uid } end
+	for _, m in ipairs( STATE.group ) do t[ #t + 1 ] = { name = WSt( m.name ), uniqueId = m.uid, id = m.id } end
 	return t
 end }
 raid = { IsExist = function() return false end }
