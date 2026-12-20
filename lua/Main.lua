@@ -151,6 +151,45 @@ local function PanelLoaded()
 	return false
 end
 
+-- Панель копирует дескриптор и пересоздаёт контейнер при изменении настроек.
+-- При снятой галочке Show контейнер скрыт или с самого входа отсутствует.
+local panelSlot
+local function WatchSlot( slot )
+	if panelSlot and panelSlot:IsValid() then
+		if slot and panelSlot:GetInstanceId() == slot:GetInstanceId() then return end
+		panelSlot:SetOnShowNotification( false )
+	end
+	panelSlot = slot
+	if slot then slot:SetOnShowNotification( true ) end
+end
+
+local function SyncPanel()
+	if not panelRegistered then return end
+	for _, name in ipairs( panelNames ) do
+		local form = common.GetAddonMainForm( name )
+		-- Ожидаем: другая версия панели или форма ещё не создана — проверим снова на секундном событии.
+		local main = form and form:GetChildUnchecked( "MainPanel", false )
+		if main then
+			local slot = main:GetChildUnchecked( "MyContacts", false )
+			WatchSlot( slot )
+			MC.Show( MC.W( "MCHost" ), not slot or not slot:IsVisible() )
+			return
+		end
+	end
+	WatchSlot( nil )
+	local info = common.GetAddonInfo( "UserAddon/AOPanelModFetish" )
+	MC.Show( MC.W( "MCHost" ), info and info.state == ADDON_STATE_LOADED or false )
+end
+-- Пересоздание кнопки не всегда сопровождается событием видимости старого виджета.
+local function CheckPanel()
+	if panelRegistered and ( not panelSlot or not panelSlot:IsValid() ) then SyncPanel() end
+end
+
+common.RegisterEventHandler( function( p )
+	if panelSlot and panelSlot:IsValid() and p.widget and p.widget:IsValid()
+		and p.widget:GetInstanceId() == panelSlot:GetInstanceId() then SyncPanel() end
+end, "EVENT_WIDGET_SHOW_CHANGED" )
+
 local function PanelRegister()
 	if not panelReady then return end
 	common.SendUserModsEvent( "AOPANEL_SEND_ADDON", {
@@ -159,7 +198,7 @@ local function PanelRegister()
 			header = { val = userMods.ToWString( "" ) } }
 	} )
 	panelRegistered = true
-	MC.Show( MC.W( "MCHost" ), false )
+	SyncPanel()
 end
 
 local function PanelStart()
@@ -168,6 +207,11 @@ local function PanelStart()
 end
 
 local function PanelState( p )
+	if p.name == "UserAddon/MyContacts" and ( p.state == ADDON_STATE_UNLOADING or p.state == ADDON_STATE_RELOADING ) then
+		panelRegistered = false
+		WatchSlot( nil )
+		return
+	end
 	if p.name ~= panelNames[ 1 ] and p.name ~= panelNames[ 2 ] and p.name ~= panelNames[ 3 ] then return end
 	if p.state == ADDON_STATE_LOADED then
 		panelSeen = true
@@ -175,6 +219,7 @@ local function PanelState( p )
 	elseif p.state == ADDON_STATE_UNLOADING or p.state == ADDON_STATE_NOT_LOADED
 		or p.state == ADDON_STATE_NOT_INITED or p.state == ADDON_STATE_RELOADING then
 		panelSeen, panelRegistered = false, false
+		WatchSlot( nil )
 		if panelReady then MC.Show( MC.W( "MCHost" ), true ) end
 	end
 end
@@ -237,7 +282,7 @@ local function Start()
 	for _, ev in ipairs( MC.Probe.EVENTS ) do On( ev, MC.Probe.Event( ev ) ) end
 	On( "EVENT_CHAT_MESSAGE", MC.Probe.Chat )
 	--@end
-	On( "EVENT_SECOND_TIMER", OnSecond )
+	On( "EVENT_SECOND_TIMER", function() CheckPanel() OnSecond() end )
 	On( "EVENT_UNKNOWN_SLASH_COMMAND", OnSlash )
 	On( "EVENT_UNITS_CHANGED", G.OnUnitsChanged )
 	On( "EVENT_CHAT_MESSAGE", G.OnChatMessage )
