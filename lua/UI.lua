@@ -157,7 +157,16 @@ function UI.Init()
 	ui.arenas = {}
 	for i, a in ipairs( ARENAS ) do
 		ui.arenas[ i ] = { score = W( a.row .. "Score" ), info = W( a.row .. "Info" ) }
-		SetText( W( a.row .. "Label" ), a.label )
+		local icon, label = W( a.row .. "Icon" ), W( a.row .. "Label" )
+		local available = MC.Tex( "MODE_" .. a.row ) ~= nil
+		SetText( label, a.label )
+		Show( icon, available )
+		Show( label, not available )
+		-- Ожидаем: нет текстуры режима — оставляем место для полного названия.
+		if not available and a.key == "z3" then
+			MC.Place( ui.arenas[ i ].score, { posX = 100 } )
+			MC.Place( ui.arenas[ i ].info, { posX = 156, sizeX = 144 } )
+		end
 	end
 	ui.namesTitle = W( "NamesTitle" )
 	ui.guildsTitle = W( "GuildsTitle" )

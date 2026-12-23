@@ -615,6 +615,9 @@ check( ar and same( ar.a3, 987, 298, 40, 25 ) and ar.a3.at == T2 and same( ar.a6
 -- карточка: «<арена> <счёт> #<место> <побед>/<игр>(<доля побед>%)», даты нет
 MC.UI.OpenCard( ar )
 local function arenaRow( name ) return FIND( name .. "Label" ).val, FIND( name .. "Score" ).val, FIND( name .. "Info" ).val end
+for _, row in ipairs( { "FA3", "FA6", "FZ3" } ) do
+	check( FIND( row .. "Icon" ).visible and not FIND( row .. "Label" ).visible, "значок вместо подписи: " .. row )
+end
 local l3, s3, i3 = arenaRow( "FA3" )
 local l6, s6, i6 = arenaRow( "FA6" )
 do
@@ -732,6 +735,16 @@ do
 	fixed = db.Get( k )
 	check( not db.IsDirty() and fixed.mark == -1 and fixed.notes[ 1 ].t == "важно" and fixed.mercBackup.name == b and #fixed.mercBackup.names == 5, "восстановление: повторная загрузка, отметка, заметка и копия" )
 	check( not db.Touch( { name = a, uid = UID( "s1" ) } ) and fixed.name == "Сент", "наёмник без объекта не возвращается через чат" )
+end
+
+do
+	local original = MC.Tex
+	MC.Tex = function( key )
+		if key ~= "MODE_FZ3" then return original( key ) end
+	end
+	MC.UI.Init()
+	check( not FIND( "FZ3Icon" ).visible and FIND( "FZ3Label" ).visible and FIND( "FZ3Score" ).pl.posX == 100 and FIND( "FA3Icon" ).visible, "без текстуры Зарубы остаётся подпись, другие значки на месте" )
+	MC.Tex = original
 end
 
 print( fails == 0 and "ВСЁ ОК" or ( "ОШИБОК: " .. fails ) )

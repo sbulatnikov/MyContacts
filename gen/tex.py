@@ -202,9 +202,17 @@ TEX_XDB = '''<?xml version="1.0" encoding="UTF-8"?>
 
 
 def write_texture(folder, name, img, preview_dir=None):
-    h, w = img.shape[:2]
-    raw = dxt5(img)
-    data = zlib.compress(b'\0\0\0\0' + struct.pack('<I', len(raw)) + raw, 9)
+    if isinstance(img, bytes):
+        # RatingPlate: сохраняем исходный DXT5 без второго сжатия с потерями.
+        w, h = 128, 64
+        data = img
+        if len(zlib.decompress(data)) != w * h + 8:
+            raise ValueError('Invalid arena texture: ' + name)
+        preview_dir = None
+    else:
+        h, w = img.shape[:2]
+        raw = dxt5(img)
+        data = zlib.compress(b'\0\0\0\0' + struct.pack('<I', len(raw)) + raw, 9)
     open(os.path.join(folder, name + '.(UITexture).bin'), 'wb').write(data)
     open(os.path.join(folder, name + '.(UITexture).xdb'), 'w', encoding='utf-8').write(
         TEX_XDB.format(w=w, h=h, size=len(data), name=name))

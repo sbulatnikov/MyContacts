@@ -223,6 +223,11 @@ def png(name, w, h):
 
 for k in CLASSES:
     X.icon('CLS_' + k, 'Cls_' + k.capitalize(), png('class-%s.png' % k.lower(), 64, 64))
+# Interface/Common/Elements/RatingPlate/Textures, DXT5 128x64.
+ARENAS = {'FA3': 'Arena3', 'FA6': 'Arena6', 'FZ3': 'Arena3Shuffle'}
+for row, texture in ARENAS.items():
+    with open(os.path.join(ASSETS, texture + '.bin'), 'rb') as source:
+        X.icon('MODE_' + row, texture, source.read())
 X.write_icon_group()
 
 # ------------------------------------------------------------------ форматы текста
@@ -494,13 +499,15 @@ for i, nm in enumerate(('FGuild', 'FRank', 'FUid')):
     tv(nm + 'Label', 12, y, 150, 23, 'Small3', transparent=False, pointing=None)
     tv(nm + 'Value', 120, y, LEFT_W - 120, 23, 'Value', transparent=False, pointing=None)
     fields += [nm + 'Label.(WidgetTextView).xdb', nm + 'Value.(WidgetTextView).xdb']
-# Шесть строк по 23 px до истории ников (y = 312).
-for i, nm in enumerate(('FA3', 'FA6', 'FZ3')):
-    y = 172 + (3 + i) * 23
-    score_x = 100 if nm == 'FZ3' else 42
-    tv(nm + 'Label', 12, y, score_x - 14, 23, 'Small3')
-    tv(nm + 'Score', score_x, y, 46, 23, 'Score')
-    tv(nm + 'Info', score_x + 48, y, LEFT_W - score_x - 48, 23, 'Small3')
+# Полезная область эмблемы занимает первые 108x54 пикселя из 128x64.
+for i, (nm, texture) in enumerate(ARENAS.items()):
+    y = 241 + i * 23
+    fields.append(X.panel(nm + 'Icon', PL(6, y - 2, 64, 32),
+                          back='Textures/' + texture + '.Stretch.(WidgetLayerSimpleTexture).xdb',
+                          transparent=True, visible=False))
+    tv(nm + 'Label', 12, y, 86, 23, 'Small3')
+    tv(nm + 'Score', 66, y, 52, 23, 'Score')
+    tv(nm + 'Info', 122, y, LEFT_W - 122, 23, 'Small3')
     fields += [nm + s + '.(WidgetTextView).xdb' for s in ('Label', 'Score', 'Info')]
 # ники и гильдии: первая строка — текущее, остальные — история (прокрутка колесом)
 NAME_ROWS, GUILD_ROWS = 4, 4
