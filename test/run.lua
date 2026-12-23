@@ -721,20 +721,31 @@ do
 	local k = seed( "s1", b, a, "Сент", a, "Сент", "Прежний" )
 	local same = seed( "s2", "Дука", a, "Дука" )
 	local unknown = seed( "s3", a, b, a )
+	local lone = seed( "s7", b )
+	db.Get( lone ).names = nil
+	db.SetMark( db.Get( lone ), 0 )
+	db.AddNote( db.Get( unknown ), "сохранить", 124 )
 	local busy = seed( "s4", a, "Занят" )
 	local first, other = seed( "s5", a, "Спорный" ), seed( "s6", b, "Спорный" )
 	db.AddManual( "Занят", SH )
 	db.AddNote( db.Get( k ), "важно", 123 )
+	local total, uid = db.Count(), db.Get( unknown ).uid
 	db.Flush() db.Load()
 	local fixed = db.Get( k )
 	check( fixed.name == "Сент" and db.FindByName( "Сент", fixed.sh ) == fixed and db.FindByUid( fixed.uid ) == fixed, "восстановление: ник и оба индекса" )
 	check( fixed.names and #fixed.names == 1 and fixed.names[ 1 ].n == "Прежний" and fixed.names[ 1 ].to == 95, "восстановление: сохранена настоящая смена ника" )
 	check( db.Get( same ).names == nil and db.Get( same ).name == "Дука", "восстановление: очищены циклы" )
-	check( db.Get( unknown ).name == a and #db.Get( unknown ).names == 2 and db.Get( busy ).name == a and db.Get( first ).name == a and db.Get( other ).name == b, "восстановление: нет игрока или конфликт — пропуск" )
+	check( db.Count() == total - 2 and not db.Get( unknown ) and not db.FindByUid( uid ) and not db.Get( lone ), "только наёмники: убраны карточки с историей и без неё" )
+	check( db.Get( busy ).name == a and db.Get( first ).name == a and db.Get( other ).name == b, "восстановление: спорные ники остаются" )
 	db.Flush() db.Load()
 	fixed = db.Get( k )
+	local archived = CONFIG.MyContacts_MercArchive[ unknown ].card
+	check( archived.mark == -1 and archived.notes[ 1 ].t == "сохранить" and #archived.names == 2, "наёмники: оригинал карточки сохранён отдельно" )
+	check( db.Count() == total - 2 and not db.Get( unknown ) and not db.Get( lone ) and not CONFIG.MyContacts_Cards[ unknown ], "наёмники не возвращаются после перезагрузки" )
 	check( not db.IsDirty() and fixed.mark == -1 and fixed.notes[ 1 ].t == "важно" and fixed.mercBackup.name == b and #fixed.mercBackup.names == 5, "восстановление: повторная загрузка, отметка, заметка и копия" )
 	check( not db.Touch( { name = a, uid = UID( "s1" ) } ) and fixed.name == "Сент", "наёмник без объекта не возвращается через чат" )
+	db.Wipe()
+	check( not CONFIG.MyContacts_MercArchive, "полный сброс очищает и архив наёмников" )
 end
 
 do

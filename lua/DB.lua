@@ -27,6 +27,7 @@ local DB = MC.DB
 local NCHUNK = 64
 local META = "MyContacts_Meta"
 local CARDS = "MyContacts_Cards"
+local MERC_ARCHIVE = "MyContacts_MercArchive"
 local SEP = "|"
 local SCHEMA = 2        -- формат базы; при другом формате база очищается при загрузке
 -- секции прошлых версий и проверок 0.1.1
@@ -294,6 +295,7 @@ function DB.Wipe()
 	Clear()
 	for i = 0, NCHUNK - 1 do Write( ChunkName( i ), nil ) end
 	Write( CARDS, nil )
+	Write( MERC_ARCHIVE, nil )
 	for _, name in ipairs( LEGACY ) do Write( name, nil ) end
 	Write( META, { v = SCHEMA, dict = dict } )
 	MC.Log( "база очищена, удалено записей:", n ) --@debug
@@ -302,6 +304,19 @@ end
 
 -- Только точные имена из подтверждённых ложных переименований.
 local mercNames = { [ "Лоб Буйных" ] = true, [ "Матрёна Коновалова" ] = true }
+
+-- У автоматически собранной записи нет ни одного имени игрока.
+local function OnlyMercs( r, card )
+	if not r.uid or r.man or not mercNames[ r.name ] then return false end
+	if card == nil then return true end
+	if type( card ) ~= "table" or card.mercBackup then return false end
+	if card.names == nil then return true end
+	if type( card.names ) ~= "table" then return false end
+	for _, item in pairs( card.names ) do
+		if type( item ) ~= "table" or not mercNames[ item.n ] then return false end
+	end
+	return true
+end
 
 local function RepairNames()
 	local plans, claimed = {}, {}
@@ -319,7 +334,7 @@ local function RepairNames()
 					prev = item.n
 				end
 			end
-			-- Ожидаем: в истории одни наёмники или неоднозначный ник — оставляем карточку как есть.
+			-- Ожидаем: в истории неоднозначный ник — оставляем карточку как есть.
 			if changed and name and name ~= "" and not string.find( name, " ", 1, true ) then
 				local nk = NameKey( MC.Lower( name ), r.sh )
 				claimed[ nk ] = ( claimed[ nk ] or 0 ) + 1
@@ -356,6 +371,8 @@ function DB.Load()
 		dictIdx[ kind ] = {}
 		for i, s in ipairs( dict[ kind ] ) do dictIdx[ kind ][ s ] = i end
 	end
+	local cards = Read( CARDS ) or {}
+	local archive
 	local t0 = MC.NowMs() --@debug
 	for n = 0, NCHUNK - 1 do
 		local c = Read( ChunkName( n ) )
@@ -363,14 +380,22 @@ function DB.Load()
 			for key, s in pairs( c ) do
 				if type( key ) == "string" and type( s ) == "string" then
 					local r = Unpack( key, s )
-					P[ key ] = r
-					count = count + 1
-					Index( r )
+					if OnlyMercs( r, cards[ key ] ) then
+						-- Сохраняем оригинал вне списка, поиска и индексов игроков.
+						archive = archive or Read( MERC_ARCHIVE ) or {}
+						archive[ key ] = { data = s, card = cards[ key ] }
+						MarkDirty( key )
+						if cards[ key ] then cardsDirty = true end
+					else
+						P[ key ] = r
+						count = count + 1
+						Index( r )
+					end
 				end
 			end
 		end
 	end
-	local cards = Read( CARDS ) or {}
+	if archive then Write( MERC_ARCHIVE, archive ) end
 	for key, c in pairs( cards ) do
 		local r = P[ key ]
 		if r and type( c ) == "table" then
@@ -381,9 +406,6 @@ function DB.Load()
 			r.gh = type( c.gh ) == "table" and c.gh or nil
 		end
 	end
-	dirty = {}
-	cardsDirty, metaDirty = false, false
-	DB.version = DB.version + 1
 	RepairNames()
 	MC.Log( "база загружена:", count, "записей за", MC.NowMs() - t0, "мс" ) --@debug
 end
