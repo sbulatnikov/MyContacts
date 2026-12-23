@@ -71,8 +71,13 @@ do
 	local before = RATING_CALLS
 	UNITS[ 12 ] = { npc = true }
 	STATE.group[ 1 ].id = 12
+	STATE.group[ 1 ].name = "Лоб Буйных"
 	EVENTS.EVENT_GROUP_CHANGED( {} ) second()
 	check( RATING_CALLS == before, "группа: не запрашиваем рейтинг объекта, который не является игроком" )
+	check( r.name == "Хмурыйпёс", "группа: видимый NPC без статуса наёмника не меняет ник" )
+	EVENTS.EVENT_CHAT_MESSAGE( { chatType = 3, sender = WS_( "Лоб Буйных" ), senderId = 12, senderUniqueId = UID( "h1" ) } )
+	check( r.name == "Хмурыйпёс", "чат: видимый NPC не меняет ник" )
+	STATE.group[ 1 ].name = "Хмурыйпёс"
 	UNITS[ 12 ] = nil
 	STATE.group[ 1 ].id = 10
 	RATING[ 10 ] = { [ ENUM_RatingArenaType_3x3_Shuffle ] = { currentSeason = { score = 1234, over_game = 5, wins = 3, top = 50 } } }
@@ -85,6 +90,19 @@ EVENTS.EVENT_GROUP_CHANGED( {} ) second()
 check( #CHAT == n0, "группа: повторного предупреждения нет, пока он в группе" )
 STATE.group = {}
 EVENTS.EVENT_GROUP_MEMBER_REMOVED( {} ) second()
+
+-- Наёмник без видимого объекта может прийти с ID уже известного игрока.
+CHAT = {}
+STATE.group = {
+	{ name = "Лоб Буйных", uid = UID( "h1" ), state = GROUP_MEMBER_STATE_MERC },
+	{ name = "Другой наёмник", uid = UID( "m2" ), state = GROUP_MEMBER_STATE_MERC },
+}
+EVENTS.EVENT_GROUP_CHANGED( {} ) second()
+check( r.name == "Хмурыйпёс" and not ( r.names and r.names[ 1 ] ), "наёмник не меняет ник и историю игрока" )
+check( not chatHas( "сменил ник" ) and #MC.Game.groupNegative == 0, "наёмник не вызывает предупреждений" )
+check( not MC.DB.FindByUid( "0x6d32" ), "наёмник не создаёт контакт" )
+STATE.group = {}
+EVENTS.EVENT_GROUP_CHANGED( {} ) second()
 
 -- 4. Личка: пауза от последнего показанного предупреждения; входящая и исходящая — по ID
 CHAT = {}
