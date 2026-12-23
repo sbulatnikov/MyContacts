@@ -375,7 +375,7 @@ check( FIND( "SetWipe" ).enabled == false, "«Очистить базу» вык
 MC.DB.Load()
 check( MC.DB.Count() == 0, "после очистки загрузка пустая" )
 
--- 14. Карточка: эмблема текущего класса слева от строки сведений
+-- 14. Карточка: эмблема текущего класса справа от ника
 local SH = "Нить судьбы"
 local function meet( id, name, uid, cls )
 	UNITS[ id ] = { name = name, shard = SH, fac = "Лига", cls = cls, gs = 30000 }
@@ -389,10 +389,10 @@ end
 local cm = meet( 50, "Классный", "c1", "MAGE" )
 MC.UI.OpenCard( cm )
 check( cm and FIND( "ClsSlot1" ).visible and FIND( "ClsSlot1" ).tex == "tex:CLS_MAGE", "карточка: эмблема текущего класса (" .. tostring( FIND( "ClsSlot1" ).tex ) .. ")" )
-check( FIND( "CardInfo" ).pl.posX == 46 and string.find( FIND( "CardInfo" ).val, "Маг", 1, true ), "карточка: сведения сдвинуты за эмблему, класс назван текстом" )
+check( FIND( "ClsSlot1" ).pl.posX > 30 and string.find( FIND( "CardInfo" ).val, "Маг", 1, true ), "карточка: эмблема за ником, класс назван текстом" )
 local noCls = MC.DB.AddManual( "Бесклассовый", SH )
 MC.UI.OpenCard( noCls )
-check( not FIND( "ClsSlot1" ).visible and FIND( "CardInfo" ).pl.posX == 12, "карточка: класс неизвестен — эмблемы нет, сведения на месте" )
+check( not FIND( "ClsSlot1" ).visible and FIND( "CardNick" ).pl.sizeX == 558, "карточка: класс неизвестен — эмблемы нет, сведения на месте" )
 local odd = meet( 51, "Новичок", "c2", "SOMENEWCLASS" )
 MC.UI.OpenCard( odd )
 check( not FIND( "ClsSlot1" ).visible and string.find( FIND( "CardInfo" ).val, "SOMENEWCLASS", 1, true ), "карточка: класс без эмблемы остаётся текстом" )
@@ -430,7 +430,20 @@ MC.UI.OpenCard( cm )
 check( FIND( "ClsSlot1" ).tex == "tex:CLS_WARRIOR" and FIND( "ClsSlot1" ).fade == 1 and FIND( "ClsSlot2" ).tex == "tex:CLS_MAGE"
 	and FIND( "ClsSlot2" ).fade == 0.45 and FIND( "ClsSlot3" ).tex == "tex:CLS_DRUID" and FIND( "ClsSlot3" ).visible
 	and not FIND( "ClsSlot4" ).visible, "карточка: ряд эмблем — текущий класс первым, прежние приглушены" )
-check( FIND( "CardInfo" ).pl.posX == 12 + 3 * 30 + 4, "карточка: сведения сдвинуты за три эмблемы" )
+FIND( "CardNick" ).textWidth = 92
+MC.UI.OnSecond()
+check( FIND( "ClsSlot1" ).pl.posX == 130 and FIND( "ClsSlot3" ).pl.posX == 182, "карточка: три эмблемы после ника" )
+do
+	local long = deep( cm )
+	long.name = string.rep( "Ш", 35 )
+	long.cp = {}
+	for i, cls in ipairs( { "Маг", "Друид", "Жрец", "Бард", "Паладин" } ) do long.cp[ i ] = MC.DB.DictId( "cls", cls ) end
+	MC.UI.OpenCard( long )
+	FIND( "CardNick" ).textWidth = 700
+	MC.UI.OnSecond()
+	check( FIND( "ClsSlot6" ).visible and FIND( "ClsSlot6" ).pl.posX + 24 <= 588 and 30 + FIND( "CardNick" ).pl.sizeX + 8 <= FIND( "ClsSlot1" ).pl.posX, "длинный ник и шесть эмблем не перекрываются" )
+	FIND( "CardNick" ).textWidth = nil
+end
 MC.UI.CloseCard()
 -- запись из более новой версии: незнакомые поля хвоста не теряются при перезаписи
 local _, chunkName = stored( "U0x6331" )

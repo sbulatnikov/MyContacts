@@ -28,7 +28,7 @@ local TRACK_H = 450
 -- эмблемы классов в карточке (размеры — как в gen/build.py): первая — текущий класс,
 -- остальные — классы, на которых игрок был замечен раньше
 local CLS_SLOTS = 6
-local CLS_X, CLS_STEP, CLS_GAP = 12, 30, 4
+local NICK_X, CLS_STEP, CLS_GAP = 30, 26, 8
 local CARD_W = 600
 -- заметки в карточке (числа — как в gen/build.py): блок заметки подстраивается под текст
 local NOTE_CARDS = 6                    -- блоков в пуле
@@ -466,11 +466,18 @@ local function RenderArenas( r )
 	end
 end
 
--- Эмблемы классов слева от строки сведений: первая — текущий класс, прежние — приглушены.
--- Строка сведений сдвигается на ширину показанных эмблем.
+-- Ширина ника известна только после первого кадра.
+local classNick, classCount, measureNick
+local function PlaceClasses( width )
+	local x = math.min( NICK_X + width + CLS_GAP, CARD_W - 12 - classCount * CLS_STEP )
+	for i = 1, classCount do
+		MC.Place( ui.clsSlots[ i ], { posX = x + ( i - 1 ) * CLS_STEP } )
+	end
+end
+
 -- names — названия классов (текущий первым). Класс, эмблемы которого в аддоне нет (новый в игре
 -- или имя не распознано), пропускаем: он остаётся текстом в строке сведений.
-local function RenderClasses( names )
+local function RenderClasses( names, nick )
 	local n = 0
 	for i, name in ipairs( names ) do
 		local sys = MC.CLASS_SYS[ name ]
@@ -481,8 +488,12 @@ local function RenderClasses( names )
 		end
 	end
 	for i = 1, CLS_SLOTS do Show( ui.clsSlots[ i ], i <= n ) end
-	local x = CLS_X + ( n > 0 and ( n * CLS_STEP + CLS_GAP ) or 0 )
-	MC.Place( ui.cardInfo, { posX = x, sizeX = CARD_W - 12 - x } )
+	if classNick ~= nick or classCount ~= n then
+		classNick, classCount, measureNick = nick, n, n > 0
+		local reserved = n > 0 and n * CLS_STEP + CLS_GAP or 0
+		MC.Place( ui.cardNick, { sizeX = CARD_W - 12 - NICK_X - reserved } )
+		PlaceClasses( MC.CharLen( nick ) * 14 )
+	end
 end
 
 -- Высота блока заметки по её тексту (кэш на заметку: пересчёт только когда текст изменился).
@@ -546,7 +557,7 @@ local function RenderCard()
 	SetText( ui.cardNick, r.name )
 	local parts = {}
 	local cls = DB.DictName( "cls", r.cls )
-	RenderClasses( DB.Classes( r ) )
+	RenderClasses( DB.Classes( r ), r.name )
 	if cls ~= "" then parts[ #parts + 1 ] = cls end
 	local shard = DB.DictName( "shard", r.sh )
 	if shard ~= "" then parts[ #parts + 1 ] = shard end
@@ -1088,6 +1099,14 @@ function UI.OnSecond()
 		UI.Render()
 	elseif ui.main and ui.main:IsVisible() and MC.tick % 3 == 0 then
 		SetText( ui.countText, MC.Num( DB.Count() ) )
+	end
+	if measureNick and cardRec and ui.card:IsVisible() and not cardDirty then
+		local rect = ui.cardNick:GetTextRect()
+		-- Ожидаем: ник ещё не отрисован — до следующего тика используем оценку.
+		if rect and rect.sizeX and rect.sizeX > 0 then
+			PlaceClasses( rect.sizeX )
+			measureNick = false
+		end
 	end
 	if cardDirty then RenderCard() end
 end

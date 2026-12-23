@@ -70,6 +70,7 @@ function Widget.IsVisible( w ) return w.visible end
 function Widget.SetVal( w, tag, v ) w.val = v.s end
 function Widget.SetVariant( w, v ) w.variant = v end
 function Widget.SetBackgroundTexture( w, t ) w.tex = t end
+function Widget.GetTextRect( w ) return { sizeX = w.textWidth or 0 } end
 function Widget.GetPlacementPlain( w ) return deep( w.pl ) end
 function Widget.SetPlacementPlain( w, p ) w.pl = deep( p ) end
 function Widget.GetRealRect( w ) return { x1 = 10, y1 = 10, x2 = 50, y2 = 30 } end
