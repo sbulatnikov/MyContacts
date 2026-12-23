@@ -5,7 +5,7 @@
 
 ![Окно MyContacts](release/promo/MyContacts-01-cover.png)
 
-Версия 0.9.12 (бета). Автор — NoMercy.
+Версия 0.9.13 (бета). Автор — NoMercy.
 
 ## Что умеет
 

@@ -117,9 +117,10 @@ unit = {
 }
 mission = { GetShardName = function() return WSt( "Нить судьбы" ) end }
 cartographer = { GetCurrentZoneInfo = function() return { zoneName = WSt( STATE.zone or "Новоград" ) } end }
+GROUP_MEMBER_STATE_MERC = 8
 group = { GetMembers = function()
 	local t = { { name = WSt( ME.name ) } }
-	for _, m in ipairs( STATE.group ) do t[ #t + 1 ] = { name = WSt( m.name ), uniqueId = m.uid, id = m.id } end
+	for _, m in ipairs( STATE.group ) do t[ #t + 1 ] = { name = WSt( m.name ), uniqueId = m.uid, id = m.id, state = m.state } end
 	return t
 end }
 raid = { IsExist = function() return false end }

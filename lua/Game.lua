@@ -215,10 +215,17 @@ end
 --------------------------------------------------------------------------------
 -- Группа и отряд: разница составов
 --------------------------------------------------------------------------------
+local function IsVisibleNPC( id )
+	return id ~= nil and object.IsExist( id ) and not object.IsPlayer( id )
+end
+
 local function Members()
 	local res = {}
-	local function add( m )
+	local function add( m, isGroup )
 		if type( m ) ~= "table" then return end
+		-- У наёмника может быть UID игрока даже без видимого объекта.
+		if isGroup and m.state == GROUP_MEMBER_STATE_MERC then return end
+		if IsVisibleNPC( m.id ) then return end
 		local name = S( m.name )
 		if name == "" or MC.Lower( name ) == myNameL then return end
 		res[ #res + 1 ] = { name = name, uid = m.uniqueId, id = m.id, cls = m.className }
@@ -234,7 +241,7 @@ local function Members()
 	else
 		local list = group.GetMembers()
 		-- Ожидаем: вне группы GetMembers возвращает nil — состав пустой
-		if type( list ) == "table" then for _, m in pairs( list ) do add( m ) end end
+		if type( list ) == "table" then for _, m in pairs( list ) do add( m, true ) end end
 	end
 	return res
 end
@@ -360,7 +367,7 @@ function G.OnChatMessage( p )
 		if r and r.mark == -1 and MC.cfg.warnWhisperOut then WarnWhisper( r ) end
 		return
 	end
-	if sender == "" or MC.Lower( sender ) == myNameL then return end
+	if sender == "" or MC.Lower( sender ) == myNameL or IsVisibleNPC( p.senderId ) then return end
 	local shard = S( p.shard )
 	if shard == "" then shard = ResolveShard( sender ) end
 	if whisper then
