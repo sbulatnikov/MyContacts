@@ -13,7 +13,7 @@
 -- Как расширять запись, не очищая базу. Строка записи — 15 постоянных полей через «|», за ними
 -- «хвост» из необязательных полей вида ключ=значение («…|m|c=3,7»). Версия аддона, которая ключа
 -- не знает, поле не теряет: хранит как есть (r.ext) и пишет обратно. Поэтому SCHEMA при добавлении
--- поля НЕ меняем (смена SCHEMA стирает базу у всех). Новое поле (так добавлены рейтинги арен a3 и a6):
+-- поля НЕ меняем. Новое поле (так добавлены рейтинги арен a3 и a6):
 --   1) придумать короткий ключ из латинских букв и цифр;
 --   2) добавить его в TAIL: pack( r ) -> строка или nil (nil — поле не пишется, так у большинства
 --      игроков запись не растёт), unpack( r, значение );
@@ -29,7 +29,8 @@ local META = "MyContacts_Meta"
 local CARDS = "MyContacts_Cards"
 local MERC_ARCHIVE = "MyContacts_MercArchive"
 local SEP = "|"
-local SCHEMA = 2        -- формат базы; при другом формате база очищается при загрузке
+local SCHEMA = 2        -- формат базы; при несовместимом формате запись запрещена
+local locked, metadata = true, {}
 -- секции прошлых версий и проверок 0.1.1
 local LEGACY = { "MyContacts_Test", "MyContacts_T1", "MyContacts_T2", "MyContacts_Scan", "MyContacts_UidLog" }
 
@@ -87,7 +88,7 @@ local function MarkDirty( key )
 end
 
 local function HasCard( r )
-	return r.mercBackup ~= nil or ( r.mark and r.mark ~= 0 ) or ( r.notes and #r.notes > 0 ) or ( r.names and #r.names > 0 ) or ( r.gh and #r.gh > 0 ) or false
+	return r.cardExtra ~= nil or r.mercBackup ~= nil or ( r.mark and r.mark ~= 0 ) or ( r.notes and #r.notes > 0 ) or ( r.names and #r.names > 0 ) or ( r.gh and #r.gh > 0 ) or false
 end
 
 local function Clean( s )
@@ -291,6 +292,8 @@ end
 
 -- Полная очистка базы: в памяти и на диске (вместе с секциями прошлых версий)
 function DB.Wipe()
+	if locked then return 0 end
+	metadata = {}
 	local n = count
 	Clear()
 	for i = 0, NCHUNK - 1 do Write( ChunkName( i ), nil ) end
@@ -357,15 +360,35 @@ local function RepairNames()
 	end
 end
 
-function DB.Load()
-	Clear()
-	local meta = Read( META ) or {}
-	if meta.v ~= SCHEMA then
-		MC.Log( "база формата", tostring( meta.v ), "— очищаю (новый формат", SCHEMA .. ")" ) --@debug
-		DB.Wipe()
-		return
+local function HasStorage()
+	if Read( CARDS ) or Read( MERC_ARCHIVE ) then return true end
+	for i = 0, NCHUNK - 1 do
+		if Read( ChunkName( i ) ) then return true end
 	end
-	local d = type( meta.dict ) == "table" and meta.dict or {}
+	for _, name in ipairs( LEGACY ) do if Read( name ) then return true end end
+	return false
+end
+
+local cardFields = { mark = true, notes = true, names = true, gh = true, mercBackup = true }
+function DB.Load()
+	locked = true
+	local meta = userMods.GetGlobalConfigSection( META )
+	-- Ожидаем: при первом запуске нет ни метаданных, ни секций базы.
+	if meta == nil and not HasStorage() then
+		Clear()
+		metadata = { v = SCHEMA, dict = dict }
+		Write( META, metadata )
+		locked = false
+		return true
+	end
+	-- Ожидаем: неподдерживаемая версия или частично утраченные метаданные — прекращаем загрузку без записи.
+	if type( meta ) ~= "table" or meta.v ~= SCHEMA or type( meta.dict ) ~= "table" then return false end
+	local d = meta.dict
+	for _, kind in ipairs( { "shard", "zone", "cls", "guild" } ) do
+		if d[ kind ] ~= nil and type( d[ kind ] ) ~= "table" then return false end
+	end
+	Clear()
+	metadata = meta
 	for _, kind in ipairs( { "shard", "zone", "cls", "guild" } ) do
 		dict[ kind ] = type( d[ kind ] ) == "table" and d[ kind ] or {}
 		dictIdx[ kind ] = {}
@@ -399,6 +422,12 @@ function DB.Load()
 	for key, c in pairs( cards ) do
 		local r = P[ key ]
 		if r and type( c ) == "table" then
+			for k, v in pairs( c ) do
+				if not cardFields[ k ] then
+					r.cardExtra = r.cardExtra or {}
+					r.cardExtra[ k ] = v
+				end
+			end
 			r.mark = tonumber( c.mark ) or 0
 			r.notes = type( c.notes ) == "table" and c.notes or nil
 			r.mercBackup = c.mercBackup
@@ -408,13 +437,19 @@ function DB.Load()
 	end
 	RepairNames()
 	MC.Log( "база загружена:", count, "записей за", MC.NowMs() - t0, "мс" ) --@debug
+	locked = false
+	return true
 end
 
 function DB.Flush()
+	if locked then return end
 	local t0 = MC.NowMs() --@debug
 	local n = 0
 	if metaDirty then
-		Write( META, { v = SCHEMA, dict = dict } )
+		metadata.dict = metadata.dict or {}
+		for k, v in pairs( dict ) do metadata.dict[ k ] = v end
+		metadata.v = SCHEMA
+		Write( META, metadata )
 		metaDirty = false
 	end
 	if next( dirty ) then
@@ -430,7 +465,10 @@ function DB.Flush()
 	if cardsDirty then
 		local cards = {}
 		for key, r in pairs( P ) do
-			if HasCard( r ) then cards[ key ] = { mark = r.mark ~= 0 and r.mark or nil, notes = r.notes, names = r.names, mercBackup = r.mercBackup, gh = r.gh } end
+			if HasCard( r ) then
+				cards[ key ] = { mark = r.mark ~= 0 and r.mark or nil, notes = r.notes, names = r.names, mercBackup = r.mercBackup, gh = r.gh }
+				for k, v in pairs( r.cardExtra or {} ) do cards[ key ][ k ] = v end
+			end
 		end
 		Write( CARDS, cards )
 		cardsDirty = false
@@ -567,6 +605,12 @@ local function Merge( dst, src )
 		end
 	end
 	if src.man then dst.man = true end
+	if src.cardExtra then
+		dst.cardExtra = dst.cardExtra or {}
+		for k, v in pairs( src.cardExtra ) do
+			if dst.cardExtra[ k ] == nil then dst.cardExtra[ k ] = v end
+		end
+	end
 	if HasCard( src ) then cardsDirty = true end
 end
 

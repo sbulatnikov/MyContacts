@@ -244,7 +244,10 @@ local function Start()
 	local t0 = MC.NowMs() --@debug
 	MC.Cfg.Load()
 	MC.Probe.PerfInstall() --@debug
-	DB.Load()
+	if not DB.Load() then
+		MC.Chat( "Не удалось прочитать формат базы. Работа остановлена, данные сохранены без изменений.", "warning" )
+		return
+	end
 	if MC.cfg.cleanup then
 		local n = DB.Cleanup( MC.cfg.cleanupDays, MC.cfg.maxPlain )
 		if n > 0 then MC.Log( "очистка при входе: удалено", n ) end --@debug

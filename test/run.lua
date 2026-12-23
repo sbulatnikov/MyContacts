@@ -34,14 +34,22 @@ end
 check( MC.DB.Count() == 0, "старт: база пуста" )
 check( CONFIG.MyContacts_Meta and CONFIG.MyContacts_Meta.v == 2, "старт: формат базы 2" )
 check( not MC.DEBUG, "отладка выключена" )
--- база старого формата очищается при загрузке
+-- Защита от очистки при обновлении и откате
 CONFIG.MyContacts_Meta = { v = 1, dict = {} }
 CONFIG.MyContacts_DB_05 = { [ "NСтарый@1" ] = "Старый|1|0|0|0|n|0|0||0|0||0|0" }
 CONFIG.MyContacts_Cards = { [ "NСтарый@1" ] = { mark = -1 } }
 CONFIG.MyContacts_UidLog = { x = { i = "0x1" } }
-MC.DB.Load()
-check( MC.DB.Count() == 0 and CONFIG.MyContacts_DB_05 == nil and CONFIG.MyContacts_Cards == nil and CONFIG.MyContacts_UidLog == nil
-	and CONFIG.MyContacts_Meta.v == 2, "старый формат: база и отладочные секции удалены" )
+for _, version in ipairs( { 1, 3, false } ) do
+	CONFIG.MyContacts_Meta = version and { v = version, dict = {} } or nil
+	local before = CONFIG.MyContacts_Meta
+	local ok = MC.DB.Load()
+	MC.DB.Flush()
+	MC.DB.Wipe()
+	check( not ok and CONFIG.MyContacts_DB_05 and CONFIG.MyContacts_Cards and CONFIG.MyContacts_UidLog
+		and CONFIG.MyContacts_Meta == before, "несовместимая или отсутствующая версия сохранена " .. tostring( version ) )
+end
+CONFIG.MyContacts_DB_05, CONFIG.MyContacts_Cards, CONFIG.MyContacts_UidLog = nil, nil, nil
+check( MC.DB.Load(), "чистая установка после проверки" )
 
 -- 2. Игроки рядом без ID в базу не попадают
 UNITS[ 10 ] = { name = "Хмурыйпёс", shard = "Нить судьбы", fac = "Лига", cls = "WARRIOR", gs = 41250 }
@@ -447,11 +455,15 @@ end
 MC.UI.CloseCard()
 -- запись из более новой версии: незнакомые поля хвоста не теряются при перезаписи
 local _, chunkName = stored( "U0x6331" )
+CONFIG.MyContacts_Cards = CONFIG.MyContacts_Cards or {}
+CONFIG.MyContacts_Cards.U0x6331 = { future = { flag = 11 } }
+CONFIG.MyContacts_Meta.future = 99
 CONFIG[ chunkName ][ "U0x6331" ] = packed .. "|q9=1850|zz=x,y"
 MC.DB.Load()
 cm = MC.DB.FindByUid( "0x6331" )
 MC.DB.SetMark( cm, 1 )
 MC.DB.Flush()
+check( CONFIG.MyContacts_Cards.U0x6331.future.flag == 11 and CONFIG.MyContacts_Meta.future == 99, "новые поля карточки и метаданных не потеряны" )
 local again = stored( "U0x6331" )
 check( string.find( again, "|c=" .. ids .. "|q9=1850|zz=x,y", 1, true ) ~= nil, "хвост записи: незнакомые поля сохранены как были (" .. again .. ")" )
 -- база от версии 0.9.2 (15 полей, без хвоста): формат тот же, ничего не очищается и не теряется
