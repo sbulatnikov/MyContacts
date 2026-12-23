@@ -86,7 +86,7 @@ local function MarkDirty( key )
 end
 
 local function HasCard( r )
-	return ( r.mark and r.mark ~= 0 ) or ( r.notes and #r.notes > 0 ) or ( r.names and #r.names > 0 ) or ( r.gh and #r.gh > 0 ) or false
+	return r.mercBackup ~= nil or ( r.mark and r.mark ~= 0 ) or ( r.notes and #r.notes > 0 ) or ( r.names and #r.names > 0 ) or ( r.gh and #r.gh > 0 ) or false
 end
 
 local function Clean( s )
@@ -300,6 +300,48 @@ function DB.Wipe()
 	return n
 end
 
+-- Только точные имена из подтверждённых ложных переименований.
+local mercNames = { [ "Лоб Буйных" ] = true, [ "Матрёна Коновалова" ] = true }
+
+local function RepairNames()
+	local plans, claimed = {}, {}
+	for _, r in pairs( P ) do
+		if r.uid and r.names then
+			local name = not mercNames[ r.name ] and r.name or nil
+			local prev, history, changed = name, {}, not name
+			for _, item in ipairs( r.names ) do
+				if mercNames[ item.n ] then
+					changed = true
+				elseif not name then
+					name, prev = item.n, item.n
+				elseif item.n ~= prev then
+					history[ #history + 1 ] = item
+					prev = item.n
+				end
+			end
+			-- Ожидаем: в истории одни наёмники или неоднозначный ник — оставляем карточку как есть.
+			if changed and name and name ~= "" and not string.find( name, " ", 1, true ) then
+				local nk = NameKey( MC.Lower( name ), r.sh )
+				claimed[ nk ] = ( claimed[ nk ] or 0 ) + 1
+				plans[ r ] = { name = name, nk = nk, history = history }
+			end
+		end
+	end
+	for r, plan in pairs( plans ) do
+		if r.name == plan.name or ( claimed[ plan.nk ] == 1 and not byName[ plan.nk ] ) then
+			r.mercBackup = r.mercBackup or { name = r.name, names = r.names }
+			r.names = #plan.history > 0 and plan.history or nil
+			cardsDirty = true
+			if r.name ~= plan.name then
+				Unindex( r )
+				r.name, r.nameL = plan.name, MC.Lower( plan.name )
+				Index( r )
+				MarkDirty( r.k )
+			end
+		end
+	end
+end
+
 function DB.Load()
 	Clear()
 	local meta = Read( META ) or {}
@@ -334,6 +376,7 @@ function DB.Load()
 		if r and type( c ) == "table" then
 			r.mark = tonumber( c.mark ) or 0
 			r.notes = type( c.notes ) == "table" and c.notes or nil
+			r.mercBackup = c.mercBackup
 			r.names = type( c.names ) == "table" and c.names or nil
 			r.gh = type( c.gh ) == "table" and c.gh or nil
 		end
@@ -341,6 +384,7 @@ function DB.Load()
 	dirty = {}
 	cardsDirty, metaDirty = false, false
 	DB.version = DB.version + 1
+	RepairNames()
 	MC.Log( "база загружена:", count, "записей за", MC.NowMs() - t0, "мс" ) --@debug
 end
 
@@ -364,7 +408,7 @@ function DB.Flush()
 	if cardsDirty then
 		local cards = {}
 		for key, r in pairs( P ) do
-			if HasCard( r ) then cards[ key ] = { mark = r.mark ~= 0 and r.mark or nil, notes = r.notes, names = r.names, gh = r.gh } end
+			if HasCard( r ) then cards[ key ] = { mark = r.mark ~= 0 and r.mark or nil, notes = r.notes, names = r.names, mercBackup = r.mercBackup, gh = r.gh } end
 		end
 		Write( CARDS, cards )
 		cardsDirty = false
@@ -515,7 +559,7 @@ end
 -- Возвращает запись, isNew, старый ник (если заметили смену ника)
 function DB.Touch( info, now )
 	local name = info.name
-	if not name or name == "" then return nil end
+	if not name or name == "" or mercNames[ name ] then return nil end
 	now = now or MC.NowMin() or 0
 	local nameL = MC.Lower( name )
 	local sh = DB.DictId( "shard", info.shard )
