@@ -61,6 +61,8 @@ local CLICKS = {
 	mc_empty_add = UI.OnEmptyAdd,
 	mc_card_close = UI.CloseCard,
 	mc_card_mark = UI.OnCardMark,
+	mc_tab = UI.OnTab,
+	mc_note_expand = UI.ExpandNotes,
 	mc_note_add = UI.OnNoteAdd,
 	mc_note_edit = UI.OnNoteEdit,
 	mc_note_del = UI.OnNoteDel,
@@ -239,7 +241,10 @@ common.RegisterEventHandler( function( p )
 end, "AOPANEL_BUTTON_RIGHT_CLICK" )
 
 local function Start()
-	if started then return end
+	if started then
+		if MC.UI.ui.main then G.ClearLinks() G.Start() end
+		return
+	end
 	started = true
 	local t0 = MC.NowMs() --@debug
 	MC.Cfg.Load()
@@ -248,7 +253,7 @@ local function Start()
 		MC.Chat( "Не удалось прочитать формат базы. Работа остановлена, данные сохранены без изменений.", "warning" )
 		return
 	end
-	if MC.cfg.cleanup then
+	if MC.cfg.cleanup and not DB.upgrading then
 		local n = DB.Cleanup( MC.cfg.cleanupDays, MC.cfg.maxPlain )
 		if n > 0 then MC.Log( "очистка при входе: удалено", n ) end --@debug
 	end

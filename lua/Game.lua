@@ -233,7 +233,7 @@ end
 -- Карточка игрока в цели
 function G.TargetRecord()
 	local id = avatar.GetTarget()
-	if not id then return nil, "Нет цели" end
+	if not id or not object.IsExist( id ) then return nil, "Нет цели" end
 	if id == myId then return nil, "В цели — вы сами" end
 	if not object.IsPlayer( id ) then return nil, "Цель — не игрок" end
 	local r = SeenUnit( id, "t" )
@@ -245,7 +245,7 @@ end
 -- Есть ли сейчас в цели другой игрок (для вида кнопки)
 function G.HasPlayerTarget()
 	local id = avatar.GetTarget()
-	return id ~= nil and id ~= myId and object.IsPlayer( id ) and true or false
+	return Live( id ) and true or false
 end
 
 --------------------------------------------------------------------------------

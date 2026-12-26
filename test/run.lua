@@ -229,7 +229,7 @@ MC.DB.Flush() MC.DB.Load()
 local gr2 = MC.DB.FindByName( "Гильдиец", MC.DB.DictId( "shard", "Нить судьбы" ) )
 check( gr2 and gr2.g == 0 and gr2.gh and #gr2.gh == 2, "гильдии переживают загрузку" )
 MC.UI.ShowWindow( true ) MC.UI.OpenCard( gr2 )
-check( FIND( "FGuildValue" ).val == "Без гильдии" and FIND( "FRankValue" ).val == "—" and FIND( "GuildsTitle" ).val == "Гильдии" and not FIND( "GuildsRow3" ).visible, "карточка: гильдия и история (" .. tostring( FIND( "GuildsTitle" ).val ) .. ")" )
+check( FIND( "FGuildValue" ).val == "Без гильдии" and FIND( "FRankValue" ).val == "—" and FIND( "GuildsTitle" ).val == "Гильдии · 3" and FIND( "GuildsRow3" ).visible, "карточка: гильдия и история (" .. tostring( FIND( "GuildsTitle" ).val ) .. ")" )
 check( FIND( "GuildsRow2" ):GetChildChecked( "GuildsText" ).val == "Адреналин" and FIND( "GuildsRow2" ):GetChildChecked( "GuildsRank" ).val == "Офицер", "история гильдий: название и ранг (" .. tostring( FIND( "GuildsRow2" ):GetChildChecked( "GuildsRank" ).val ) .. ")" )
 check( FIND( "FUidValue" ).val == "6731", "карточка: ID без 0x (" .. tostring( FIND( "FUidValue" ).val ) .. ")" )
 MC.UI.CloseCard() MC.UI.ShowWindow( false )
@@ -499,19 +499,22 @@ long = string.sub( long, 1, #long - 1 ) .. "!"       -- ровно 300 знак�
 check( MC.CharLen( long ) == 300, "заметка: проверочный текст — 300 знаков" )
 check( typeNote( long ) == "300 / 300" and not FIND( "EditorLayer" ).visible, "ввод: счётчик 300 / 300, заметка сохранена" )
 check( nt.notes and #nt.notes == 1 and nt.notes[ 1 ].t == long, "заметка в 300 знаков сохранена целиком" )
-local lines = MC.LineCount( long, 224 )
+local lines = MC.LineCount( long, 504 )
 local c1 = card( 1 )
-check( lines >= 10 and lines <= 14 and c1.visible and c1.pl.posY == 200 and c1.pl.sizeY == lines * 19 + 40,
+check( lines >= 5 and lines <= 8 and c1.visible and c1.pl.posY == 382 and c1.pl.sizeY == lines * 19 + 40,
 	"заметка в 300 знаков: блок вырос под текст (" .. lines .. " строк, " .. c1.pl.sizeY .. " px)" )
 check( c1:GetChildChecked( "NoteText" ).val == long and c1:GetChildChecked( "NoteText" ).pl.sizeY == lines * 19 + 4,
 	"заметка в 300 знаков: текст показан целиком, высота текста по числу строк" )
-check( MC.LineCount( string.rep( "Щ", 300 ), 224 ) * 19 + 40 > 432, "проверка запаса: 300 широких букв упираются в высоту области" )
 typeNote( string.rep( "Щ", 300 ) )
-check( card( 1 ).pl.sizeY == 432 and card( 1 ):GetChildChecked( "NoteText" ).pl.sizeY == 396 and not card( 2 ).visible,
-	"самая широкая заметка: блок на всю область (текст 396 px при нужных 342), следующая — прокруткой" )
+REACTIONS.mc_note_expand( {} )
+local wide = MC.LineCount( string.rep( "Щ", 300 ), 504 )
+check( card( 1 ).pl.sizeY == wide * 19 + 40 and card( 1 ).pl.posY + card( 1 ).pl.sizeY <= 596,
+	"широкая заметка целиком в области просмотра" )
+if FIND( "NoteFold" ).visible then REACTIONS.mc_note_expand( {} ) end
 MC.DB.DelNote( nt, 1 )
 check( typeNote( "строка один\r\nстрока два" ) == "22 / 300" and nt.notes[ 1 ].t == "строка один строка два", "ввод: перевод строки из буфера — пробел" )
-check( card( 1 ).pl.sizeY == 59 and card( 2 ).visible and card( 2 ).pl.posY == 200 + 59 + 8 and card( 2 ).pl.sizeY == lines * 19 + 40,
+if not FIND( "NoteFold" ).visible then REACTIONS.mc_note_expand( {} ) end
+check( card( 1 ).pl.sizeY == 59 and card( 2 ).visible and card( 2 ).pl.posY == 194 + 59 + 8 and card( 2 ).pl.sizeY == lines * 19 + 40,
 	"короткая заметка — блок в одну строку, длинная под ней" )
 for i = 1, 7 do typeNote( "заметка " .. i ) end
 -- 9 заметок: 8 коротких (59 + 8 px) и длинная в конце; в область входит 6 коротких
@@ -519,10 +522,10 @@ check( card( 6 ).visible and FIND( "NotesMore" ).visible and FIND( "NotesMore" )
 for _ = 1, 20 do REACTIONS.mc_notes_down( {} ) end
 local last
 for i = 1, 6 do if card( i ).visible then last = card( i ) end end
-check( last:GetChildChecked( "NoteText" ).val == long and last.pl.posY + last.pl.sizeY <= 200 + 432 and not FIND( "NotesMore" ).visible,
+check( last:GetChildChecked( "NoteText" ).val == long and last.pl.posY + last.pl.sizeY <= 596 and not FIND( "NotesMore" ).visible,
 	"заметки: прокрутка доходит до последней, длинная заметка видна целиком" )
 for _ = 1, 20 do REACTIONS.mc_notes_up( {} ) end
-check( card( 1 ):GetChildChecked( "NoteText" ).val == "заметка 7" and card( 1 ).pl.posY == 200, "заметки: прокрутка вверх возвращает к началу" )
+check( card( 1 ):GetChildChecked( "NoteText" ).val == "заметка 7" and card( 1 ).pl.posY == 194, "заметки: прокрутка вверх возвращает к началу" )
 -- правка: изменённая заметка меняет высоту блока
 click( "mc_note_edit", "NoteCard1" )
 check( FIND( "EdEdit" ).text == "заметка 7", "правка: в поле ввода — текст заметки" )
@@ -635,12 +638,12 @@ local l3, s3, i3 = arenaRow( "FA3" )
 local l6, s6, i6 = arenaRow( "FA6" )
 do
 	local label, score, info = arenaRow( "FZ3" )
-	check( same( ar.z3, 1610, 17, 10, 7 ) and ar.z3.at == T2 and label == "Заруба 3х3" and score == "1 610" and info == "#17 7/10(70%)",
+	check( same( ar.z3, 1610, 17, 10, 7 ) and ar.z3.at == T2 and label == "Заруба 3х3" and score == "1 610" and info == "#17" and FIND("FZ3Games").val == "7/10 · 70%",
 		"Заруба: отдельный рейтинг пережил ответ nil и загрузку базы, показан в карточке" )
 end
 print( "  карточка: " .. table.concat( { l3, s3, i3 }, " | " ) .. "  //  " .. table.concat( { l6, s6, i6 }, " | " ) )
-check( l3 == "3х3" and s3 == "987" and i3 == "#298 25/40(63%)", "карточка: рейтинг 3х3 — счёт, #место, победы/игры(доля побед)" )
-check( l6 == "6х6" and s6 == "1 440" and i6 == "#1190 81/151(54%)", "карточка: рейтинг 6х6 — большие числа" )
+check( l3 == "3х3" and s3 == "987" and i3 == "#298" and FIND("FA3Games").val == "25/40 · 63%", "карточка: рейтинг 3х3 — счёт, #место, победы/игры(доля побед)" )
+check( l6 == "6х6" and s6 == "1 440" and i6 == "#1190" and FIND("FA6Games").val == "81/151 · 54%", "карточка: рейтинг 6х6 — большие числа" )
 -- новый сезон: пришли нули — прежний рейтинг убран, в карточке «нет данных»
 RATING[ 60 ] = { [ A3 ] = games( 0, 0, 0, 0 ) }
 see( 3080 )
@@ -675,7 +678,7 @@ do
 	ENUM_RatingArenaType_3x3_Shuffle = shuffle
 end
 MC.UI.OpenCard( ar )
-check( same( ar.a6, 15, 0, 1, 0 ) and ar.a3 == nil and FIND( "FA6Info" ).val == "#— 0/1(0%)" and FIND( "FA6Score" ).val == "15",
+check( same( ar.a6, 15, 0, 1, 0 ) and ar.a3 == nil and FIND( "FA6Info" ).val == "#—" and FIND("FA6Games").val == "0/1 · 0%" and FIND( "FA6Score" ).val == "15",
 	"запись 0.9.4: рейтинг дописан при встрече; места ещё нет — прочерк" )
 MC.UI.CloseCard()
 UNITS[ 60 ], RATING[ 60 ] = nil, nil
@@ -769,6 +772,60 @@ do
 	MC.UI.Init()
 	check( not FIND( "FZ3Icon" ).visible and FIND( "FZ3Label" ).visible and FIND( "FZ3Score" ).pl.posX == 100 and FIND( "FA3Icon" ).visible, "без текстуры Зарубы остаётся подпись, другие значки на месте" )
 	MC.Tex = original
+end
+
+do
+	local db = MC.DB
+	local id, uid = 955, UID( "banner" )
+	UNITS[id] = { name="Док", shard=SH, fac="Лига", cls="WARRIOR", gs=123456, guild="Альфа", rank=0 }
+	STATE.group = { { name="Док", uid=uid, id=id }, { name="Наёмник", uid=uid, state=GROUP_MEMBER_STATE_MERC } }
+	EVENTS.EVENT_GROUP_MEMBER_CHANGED( {} ) second()
+	local p = db.FindByUid( db.UidOf(uid) )
+	STATE.inspect = id
+	for i, name in ipairs( { "Воеводы", "Хранителя", "Тактика" } ) do
+		STATE.tabard = { name = "Знамя " .. name, level=i }
+		EVENTS.EVENT_INSPECT_STARTED( {} )
+		MC.UI.OpenCard( p )
+		check( p.name == "Док" and p.tier == i and FIND("GuildTier").val == string.rep("I",i), "осмотр с UID, уровень " .. i )
+	end
+	STATE.tabard = nil
+	EVENTS.EVENT_INSPECT_STARTED( {} )
+	check( p.tier == 3 and p.tabard == "BannerTactics", "пустой ответ не стирает знамя" )
+	STATE.group = {}
+	EVENTS.EVENT_UNITS_CHANGED( {despawned={id}} )
+	STATE.tabard = {name="Накидка", level=2}
+	EVENTS.EVENT_INSPECT_STARTED( {} )
+	check( p.tier == 3, "переиспользованный объект не обновляет знамя" )
+	local world = mission.GetWorldTimeMs
+	mission.GetWorldTimeMs = function() return 1795000037000 end
+	for i=1,100 do db.AddNote( p, "Запись "..i ) end
+	check( #p.notes == 99 and p.notes[1].t == "Запись 99", "лимит заметок без удаления старых" )
+	local stamp = MC.NoteTime( p.notes[1].c, p.notes[1].utc )
+	DATE.h = DATE.h + 2
+	check( stamp ~= MC.NoteTime( p.notes[1].c, p.notes[1].utc ) and stamp:match(":%d%d:%d%d$"), "пояс и секунды" )
+	mission.GetWorldTimeMs = world
+	for i=1,99 do db.Touch( {uid=uid, name="Ник"..i, shard=SH, guild="Г"..i, rank=2} ) end
+	db.Flush()
+	check( db.Load(), "повторная загрузка истории" )
+	p = db.FindByUid( db.UidOf(uid) )
+	check( p.tier==3 and #p.names==99 and #p.gh==99 and #p.notes==99 and p.notes[1].utc, "история, заметки и знамя сохранены" )
+	MC.UI.OpenCard(p)
+	check( FIND("NoteLimit").visible and not FIND("NoteAdd").visible, "99 заметок в карточке" )
+	click("mc_tab","TabNames")
+	check( FIND("NamesArea").visible and not FIND("Profile").visible and not FIND("NoteCard1").visible, "вкладка ников" )
+	for i=1,100 do MC.UI.OnNamesDown() end
+	check( FIND("NamesRow1"):GetChildChecked("NamesNum").val=="100" and FIND("NamesRow15"):GetChildChecked("NamesNum").val=="1", "история от 100 до 1" )
+	click("mc_tab","TabGuilds")
+	for i=1,100 do MC.UI.OnGuildsDown() end
+	check( FIND("GuildsArea").visible and FIND("GuildsRow15"):GetChildChecked("GuildsNum").val=="1", "100 записей гильдий" )
+	click("mc_tab","TabHome")
+	check( FIND("NoteCard1").visible and not FIND("GuildsArea").visible, "возврат на главную" )
+	MC.UI.CloseCard()
+	local broken = {z="повреждено"}
+	CONFIG.MyContacts_DB_00 = broken
+	check( not db.Load(), "повреждение блокирует запись" )
+	db.Flush()
+	check( CONFIG.MyContacts_DB_00 == broken, "данные сохранены при ошибке" )
 end
 
 print( fails == 0 and "ВСЁ ОК" or ( "ОШИБОК: " .. fails ) )

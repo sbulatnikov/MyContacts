@@ -385,11 +385,12 @@ end
 local cardFields = { mark = true, notes = true, names = true, gh = true, mercBackup = true }
 function DB.Load()
 	locked = true
+	DB.upgrading = false
 	local meta = userMods.GetGlobalConfigSection( META )
 	-- Ожидаем: при первом запуске нет ни метаданных, ни секций базы.
 	if meta == nil and not HasStorage() then
 		Clear()
-		metadata = { v = SCHEMA, dict = dict }
+		metadata = { v = SCHEMA, dict = dict, writer = MC.VERSION }
 		Write( META, metadata )
 		locked = false
 		return true
@@ -409,6 +410,10 @@ function DB.Load()
 			if type( key ) ~= "string" or type( line ) ~= "string" or keys[ key ] then return false end
 			local f = Split( line )
 			if #f < 15 or f[ 1 ] == "" or ( f[ 9 ] ~= "" and key ~= "U" .. f[ 9 ] ) then return false end
+			for i, kind in pairs( { [2] = "shard", [10] = "cls", [12] = "guild" } ) do
+				local ref = tonumber( f[ i ] )
+				if ref and ref > 0 and ( not d[ kind ] or type( d[ kind ][ ref ] ) ~= "string" ) then return false end
+			end
 			keys[ key ] = true
 		end
 	end
@@ -467,6 +472,10 @@ function DB.Load()
 		end
 	end
 	RepairNames()
+	DB.upgrading = metadata.writer ~= MC.VERSION
+	if DB.upgrading then
+		metadata.writer, metaDirty = MC.VERSION, true
+	end
 	MC.Log( "база загружена:", count, "записей за", MC.NowMs() - t0, "мс" ) --@debug
 	locked = false
 	return true
@@ -607,10 +616,10 @@ function DB.Touch( info, now )
 	local name = info.name
 	if not name or name == "" or mercNames[ name ] then return nil end
 	now = now or MC.NowMin() or 0
+	local uid = DB.UidOf( info.uid )
+	if not uid then return nil end
 	local nameL = MC.Lower( name )
 	local sh = DB.DictId( "shard", info.shard )
-	local nk = NameKey( nameL, sh )
-	local uid = DB.UidOf( info.uid )
 	local r, isNew, oldName
 
 	if uid then
@@ -757,7 +766,7 @@ function DB.Cleanup( days, maxPlain, now, dryRun )
 	local plain = {}
 	local removed = 0
 	for _, r in pairs( P ) do
-		if not HasCard( r ) and not r.man then
+		if not HasCard( r ) and not r.man and not r.tabard then
 			if ( r.seen or 0 ) > 0 and r.seen < limit then
 				removed = removed + 1
 				if not dryRun then Remove( r ) end

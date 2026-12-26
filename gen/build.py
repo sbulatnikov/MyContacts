@@ -1,6 +1,6 @@
 """Сборка ресурсов MyContacts: виджеты, тексты, текстуры.
 
-Координаты — в пикселях игры (масштаб 1, макет 440×600 и 600×600).
+Координаты — в пикселях игры (масштаб 1, макет 440×600 и 600×660).
 Генератор устроен как у BestAutoAccept (xdb.py, tex.py — общие).
 """
 import os, sys, shutil
@@ -228,6 +228,9 @@ ARENAS = {'FA3': 'Arena3', 'FA6': 'Arena6', 'FZ3': 'Arena3Shuffle'}
 for row, texture in ARENAS.items():
     with open(os.path.join(ASSETS, texture + '.bin'), 'rb') as source:
         X.icon('MODE_' + row, texture, source.read())
+for key in ('WarlordBanner', 'GuardianBanner', 'BannerTactics', 'Common', 'Champion'):
+    size = 32 if key in ('Common', 'Champion') else 64
+    X.icon('GUILD_' + key, 'Guild' + key, png(key + '.png', size, size))
 X.write_icon_group()
 
 # ------------------------------------------------------------------ форматы текста
@@ -239,6 +242,11 @@ def F(name, f, color, alignx='left', **kw):
 
 F('TitleText', F_TITLE, TXT, literal='MyContacts')
 F('CardTitleText', F_TITLE, TXT, literal='Карточка игрока')
+F('Tier', ('AllodsSystem', 15), '#FFFFFF', 'right', outline=2)
+F('ListSmall', ('AllodsSystem', 11), TXT)
+F('ListName', ('AllodsSystem', 14), TXT)
+F('ListNum', ('AllodsSystem', 13), TXT2, 'right')
+F('SmallBtn', F_SMALL, TXT2, 'center', tag='button_label')
 F('Sect', F_SECT, GOLD)
 F('Body', F_BODY, TXT)
 F('BodyCenter', F_BODY, TXT, 'center')
@@ -324,8 +332,8 @@ X.panel('MCBadge', PL(24, 3, 7, 7), back='Textures/NegBadge.Stretch.(WidgetLayer
 X.panel('MCHost', PL(480, 10, 34, 34), children=['MCRing.(WidgetPanel).xdb', 'MCButton.(WidgetButton).xdb', 'MCBadge.(WidgetPanel).xdb'],
         pick_children=True, priority=800)
 
-# ------------------------------------------------------------------ главное окно 440×624
-MW, MH = 440, 624
+# ------------------------------------------------------------------ главное окно 320×660
+MW, MH = 320, 660
 tv('CountText', 0, 0, 72, 20, 'Count')
 X.panel('CountChip', PL(162, 12, 72, 20), back=COUNT_CHIP, children=['CountText.(WidgetTextView).xdb'], pointing=None)
 gear = icon_button('HdrGear', MW - 12 - 28 - 4 - 28, 8, 28, 'Textures/Gear.Stretch.(WidgetLayerSimpleTexture).xdb', 'mc_gear', on_variant=True)
@@ -333,9 +341,9 @@ close = icon_button('HdrClose', MW - 12 - 28, 8, 28, CLOSE_IC, 'mc_close')
 main_hdr = header('Main', MW, 'TitleText', ['CountChip.(WidgetPanel).xdb', gear, close])
 
 # --- поиск
-SB_W = 340
+SB_W = MW - 24
 ipanel('SearchIcon', 10, 9, 14, SEARCH_IC)
-X.editline('SearchEdit', PL(32, 0, SB_W - 32 - 30, 32), '../Texts/Body.txt', CURSOR, SELECTION, 14, 'mc_search_enter', 'mc_search_esc',
+X.editline('SearchEdit', PL(32, 0, SB_W - 32 - 30, 32), '../Texts/ListName.txt', CURSOR, SELECTION, 32, 'mc_search_enter', 'mc_search_esc',
            focus='mc_search_focus', changed='mc_search_changed')
 tv('SearchHint', 32, 0, SB_W - 64, 32, 'Hint')
 search_clear = icon_button('SearchClear', SB_W - 28, 4, 24, X_IC, 'mc_search_clear', isz=12, force_pointing=None, visible=False)
@@ -343,56 +351,58 @@ X.panel('SearchFocus', PL(0, 0, SB_W, 32), back=FIELD_FOCUS, transparent=True, v
 X.panel('SearchBox', PL(12, 10, SB_W, 32), back=FIELD,
         children=['SearchFocus.(WidgetPanel).xdb', 'SearchIcon.(WidgetPanel).xdb', 'SearchHint.(WidgetTextView).xdb',
                   'SearchEdit.(WidgetEditLine).xdb', search_clear])
-sort_btn = icon_button('SortBtn', 358, 10, 32, 'Textures/SortTime.Stretch.(WidgetLayerSimpleTexture).xdb', 'mc_sort')
-target_btn = icon_button('TargetBtn', 396, 10, 32, TARGET_IC, 'mc_target')
+sort_btn = icon_button('SortBtn', 202, 51, 28, 'Textures/SortTime.Stretch.(WidgetLayerSimpleTexture).xdb', 'mc_sort')
+target_btn = icon_button('TargetBtn', 234, 51, 28, TARGET_IC, 'mc_target')
 
-# --- фильтры: нейтральные, отрицательные, положительные, с заметками, за 24 часа, «Сброс»
-FILTERS = (('FNeu', 12, 70, 'neu', 'MARK_NEU_OFF'), ('FNeg', 88, 70, 'neg', 'MARK_NEG_OFF'), ('FPos', 164, 70, 'pos', 'MARK_POS_OFF'),
-           ('FNotes', 240, 40, 'acc', None), ('FRecent', 286, 40, 'acc', None))
+# Квадратные фильтры, отдельная кнопка сброса.
 filter_kids = []
-for name, x, w, col, _ in FILTERS:
-    kids = [name + 'Icon.(WidgetPanel).xdb']
-    if w == 70:
-        ipanel(name + 'Icon', 17, 8, 14, 'Textures/Mark_%s_Off.Stretch.(WidgetLayerSimpleTexture).xdb' % col.upper())
-        tv(name + 'Count', 37, 0, 24, 30, 'ChipCount')
-        kids.append(name + 'Count.(WidgetTextView).xdb')
-    else:
-        ipanel(name + 'Icon', (w - 16) // 2, 7, 16, 'Textures/%s.Stretch.(WidgetLayerSimpleTexture).xdb' % ('NoteChip' if name == 'FNotes' else 'Clock'))
+for i, (name, col, tex) in enumerate((('FAll','acc','Book'), ('FNeu','neu','Mark_NEU'),
+                                      ('FPos','pos','Mark_POS'), ('FNeg','neg','Mark_NEG'),
+                                      ('FNotes','acc','NoteChip'), ('FRecent','acc','Clock'))):
+    ipanel(name + 'Icon', 6, 6, 16, 'Textures/%s.Stretch.(WidgetLayerSimpleTexture).xdb' % tex)
     vs = [{'normal': CHIP_OFF, 'hover': CHIP_OFF_H, 'pressed': CHIP_OFF_H, 'reaction': 'mc_filter', 'push': 0},
           {'normal': CHIP_ON[col], 'hover': CHIP_ON_H[col], 'pressed': CHIP_ON_H[col], 'reaction': 'mc_filter', 'push': 0}]
-    filter_kids.append(X.button(name, PL(x, 50, w, 30), vs, children=kids, force_pointing=None))
-filter_kids.append(text_button('FReset', 332, 50, 96, 30, 'Сброс', 'sec', 'mc_reset', force_pointing=None))
+    filter_kids.append(X.button(name, PL(10 + i * 32, 51, 28, 28), vs,
+                                children=[name + 'Icon.(WidgetPanel).xdb'], force_pointing=None))
+filter_kids.append(X.button('FReset', PL(264, 50, 52, 30), [
+    {'normal': TRANSP, 'hover': BTN['iconH'], 'text': X.text_file('FReset', 'Сброс'),
+     'fmt': '../Texts/SmallBtn.txt', 'reaction': 'mc_reset', 'push': 0}], force_pointing=None))
 
 # --- список: пул из 16 строк, своя прокрутка (колесо — 3 строки, клик по дорожке — страница)
-LIST_Y, LIST_H = 90, 458
-ROW_W, ROW_H, ROWS = 394, 28, 16
+LIST_Y, LIST_H = 90, 504
+ROW_W, ROW_H, ROWS = 278, 31, 16
 LWHEEL = ('mc_list_up', 'mc_list_down')
 X.button('RowBtn', PL(0, 0, ROW_W, ROW_H), [
     {'normal': TRANSP, 'reaction': 'mc_row', 'push': 0},
     {'normal': ROW_SEL, 'reaction': 'mc_row', 'push': 0},
     {'normal': ROW_MATCH, 'reaction': 'mc_row', 'push': 0}], wheel=LWHEEL)
 ipanel('RowMarkIcon', 3, 3, 14, 'Textures/Mark_NEU.Stretch.(WidgetLayerSimpleTexture).xdb')
-X.button('RowMark', PL(6, 4, 20, 20), [{'normal': TRANSP, 'reaction': 'mc_rowmark', 'push': 0}], children=['RowMarkIcon.(WidgetPanel).xdb'],
+X.button('RowMark', PL(2, 5, 20, 20), [{'normal': TRANSP, 'reaction': 'mc_rowmark', 'push': 0}], children=['RowMarkIcon.(WidgetPanel).xdb'],
          wheel=LWHEEL)
-ipanel('RowDot', 32, 10, 8, 'Textures/DotLeague.Stretch.(WidgetLayerSimpleTexture).xdb')
-tv('RowNick', 48, 0, ROW_W - 48 - 44, ROW_H, 'Body')
-ipanel('RowNote', ROW_W - 40, 8, 12, 'Textures/Note.Stretch.(WidgetLayerSimpleTexture).xdb')
-ipanel('RowRen', ROW_W - 22, 8, 12, 'Textures/Rename.Stretch.(WidgetLayerSimpleTexture).xdb')
+ipanel('RowDot', 26, 5, 20, 'Textures/Cls_Warrior.Stretch.(WidgetLayerSimpleTexture).xdb')
+tv('RowNick', 50, 0, 130, ROW_H, 'ListName')
+tv('RowSmall', 48, 0, 132, ROW_H, 'ListSmall', visible=False)
+ipanel('RowNote', 180, 10, 11, 'Textures/Note.Stretch.(WidgetLayerSimpleTexture).xdb')
+tv('RowNotes', 191, 0, 17, ROW_H, 'ListNum')
+ipanel('RowRen', 210, 10, 11, 'Textures/Rename.Stretch.(WidgetLayerSimpleTexture).xdb')
+tv('RowGS', 222, 0, 55, ROW_H, 'ListNum')
+X.panel('RowRule', PL(4, ROW_H - 1, ROW_W - 8, 1), back=LINE_TEX, transparent=True)
 rows = []
 for i in range(ROWS):
     rows.append(X.panel('Row%d' % (i + 1), PL(4, 4 + i * ROW_H, ROW_W, ROW_H),
                         children=['RowBtn.(WidgetButton).xdb', 'RowMark.(WidgetButton).xdb', 'RowDot.(WidgetPanel).xdb',
-                                  'RowNick.(WidgetTextView).xdb', 'RowNote.(WidgetPanel).xdb', 'RowRen.(WidgetPanel).xdb'],
+                                  'RowNick.(WidgetTextView).xdb', 'RowSmall.(WidgetTextView).xdb', 'RowNote.(WidgetPanel).xdb', 'RowRen.(WidgetPanel).xdb',
+                                  'RowGS.(WidgetTextView).xdb', 'RowNotes.(WidgetTextView).xdb', 'RowRule.(WidgetPanel).xdb'],
                         pick_children=True, visible=False))
 X.panel('ScrollThumb', PL(0, 0, 8, 40), back=THUMB, transparent=True)
 # дорожка — панель: клик и перетаскивание обрабатываются через DnD (ползунок прыгает под курсор и тянется)
-X.panel('ScrollTrack', PL(416 - 4 - 8 - 2, 4, 8, LIST_H - 8), back=TRACK, transparent=False,
+X.panel('ScrollTrack', PL(296 - 4 - 8 - 2, 4, 8, LIST_H - 8), back=TRACK, transparent=False,
         children=['ScrollThumb.(WidgetPanel).xdb'], wheel=LWHEEL)
-ipanel('EmptyIcon', (416 - 36) // 2, 150, 36, RADAR_IC)
-tv('EmptyText', 0, 194, 416, 24, 'HintCenter')
-empty_reset = text_button('EmptyReset', (416 - 170) // 2, 230, 170, 32, 'Сбросить фильтры', 'sec', 'mc_reset')
-empty_add = text_button('EmptyAdd', (416 - 170) // 2, 270, 170, 32, 'Добавить вручную', 'sec', 'mc_empty_add', force_pointing=None)
-X.panel('ListBox', PL(12, LIST_Y, 416, LIST_H), back=LIST_FRAME,
+ipanel('EmptyIcon', (296 - 36) // 2, 150, 36, RADAR_IC)
+tv('EmptyText', 0, 194, 296, 24, 'HintCenter')
+empty_reset = text_button('EmptyReset', (296 - 170) // 2, 230, 170, 32, 'Сбросить фильтры', 'sec', 'mc_reset')
+empty_add = text_button('EmptyAdd', (296 - 170) // 2, 270, 170, 32, 'Добавить вручную', 'sec', 'mc_empty_add', force_pointing=None)
+X.panel('ListBox', PL(12, LIST_Y, 296, LIST_H), back=LIST_FRAME,
         children=['EmptyIcon.(WidgetPanel).xdb', 'EmptyText.(WidgetTextView).xdb', empty_reset, empty_add] + rows +
         ['ScrollTrack.(WidgetPanel).xdb'], wheel=('mc_list_up', 'mc_list_down'), pick_children=False)
 
@@ -422,7 +432,7 @@ SET_ROWS = [  # (вид, y)
     ('line', 474),
     ('sect', 484, 'SetSectCommon'),
 ]
-tv('SetName', 12, 0, 300, 30, 'Body', transparent=False, pointing=None)
+tv('SetName', 12, 0, 246, 30, 'Small3', transparent=False, pointing=None)
 switch('SetSwitch', MW - 12 - 40, 5, 'mc_set_switch')
 SB, BW_, BH_ = 26, 96, 24
 ipanel('StepMinusIcon', (SB - 12) // 2, (BH_ - 12) // 2, 12, MINUS_IC)
@@ -456,17 +466,17 @@ for row in SET_ROWS:
     elif kind == 'stats':
         tv('SetStats', 12, y, MW - 24, 24, 'Small3')
         set_kids.append('SetStats.(WidgetTextView).xdb')
-        set_kids.append(text_button('SetCleanNow', 12, y + 32, 170, 32, 'Очистить сейчас', 'sec', 'mc_clean_now', force_pointing=None))
-        set_kids.append(text_button('SetWipe', 12 + 170 + 8, y + 32, 170, 32, 'Очистить базу', 'dsoft', 'mc_wipe', force_pointing=None))
+        set_kids.append(text_button('SetCleanNow', 12, y + 32, 144, 32, 'Очистить сейчас', 'sec', 'mc_clean_now', force_pointing=None))
+        set_kids.append(text_button('SetWipe', 164, y + 32, 144, 32, 'Очистить базу', 'dsoft', 'mc_wipe', force_pointing=None))
 set_kids.append(text_button('SetResetCfg', 12, 514, 190, 32, 'Сбросить настройки', 'sec', 'mc_reset_cfg', force_pointing=None))
 X.panel('SettingsPage', PL(0, 44, MW, MH - 44), children=set_kids, pick_children=True, visible=False)
 
-tv('TargetError', 12, 598, 416, 20, 'Small3')
+tv('TargetError', 12, 638, 296, 20, 'Small3')
 X.panel('MainWindow', PL(480, 60, MW, MH), back=WIN_FRAME,
         children=['TargetError.(WidgetTextView).xdb'] + main_hdr + ['MainPage.(WidgetPanel).xdb', 'SettingsPage.(WidgetPanel).xdb', 'MarkMenu.(WidgetPanel).xdb'],
         visible=False, priority=900)
 
-# ------------------------------------------------------------------ карточка игрока 600×600
+# ------------------------------------------------------------------ карточка игрока 600×660
 CW, CH = 600, 660
 card_close = icon_button('CardClose', CW - 12 - 28, 8, 28, CLOSE_IC, 'mc_card_close')
 card_hdr = header('Card', CW, 'CardTitleText', [card_close])
@@ -477,91 +487,71 @@ tv('CardInfo', 12, 88, CW - 24, 22, 'Body2')
 CLS_SLOTS, CLS_X, CLS_STEP, CLS_SIZE = 6, 38, 26, 24
 cls_slots = [ipanel('ClsSlot%d' % (i + 1), CLS_X + i * CLS_STEP, 58, CLS_SIZE,
                     'Textures/Cls_Warrior.Stretch.(WidgetLayerSimpleTexture).xdb', visible=False) for i in range(CLS_SLOTS)]
-CHIP_LABELS = {'neu': 'Нейтральный', 'pos': 'Положительный', 'neg': 'Отрицательный'}
 card_chips = []
 for i, (k, col, key) in enumerate(MARKS):
     nm = 'CardMark' + key.capitalize()
-    label = CHIP_LABELS[k]
-    tw = int(len(label) * 8.6)
-    x0 = (188 - (16 + 8 + tw)) // 2
-    ipanel(nm + 'Icon', x0, 7, 16, 'Textures/Mark_%s_Off.Stretch.(WidgetLayerSimpleTexture).xdb' % key)
-    X.textview(nm + 'Text', PL(x0 + 24, 0, 188 - x0 - 24, 30), '../Texts/MarkLabel.txt')
-    card_chips.append(X.button(nm, PL(12 + i * 194, 118, 188, 30), [
+    ipanel(nm + 'Icon', 6, 6, 16, 'Textures/Mark_%s.Stretch.(WidgetLayerSimpleTexture).xdb' % key)
+    card_chips.append(X.button(nm, PL(450 + i * 34, 8, 28, 28), [
         {'normal': CHIP_OFF, 'hover': CHIP_OFF_H, 'pressed': CHIP_OFF_H, 'reaction': 'mc_card_mark', 'push': 0},
         {'normal': CHIP_ON[k], 'hover': CHIP_ON_H[k], 'pressed': CHIP_ON_H[k], 'reaction': 'mc_card_mark', 'push': 0}],
-        children=[nm + 'Icon.(WidgetPanel).xdb', nm + 'Text.(WidgetTextView).xdb'], force_pointing=None))
-X.panel('CardLine', PL(12, 160, CW - 24, 1), back=LINE_TEX, transparent=True)
-# левая колонка: поля
-LEFT_W = 300
-fields = []
-for i, nm in enumerate(('FGuild', 'FRank', 'FUid')):
-    y = 172 + i * 23
-    tv(nm + 'Label', 12, y, 150, 23, 'Small3', transparent=False, pointing=None)
-    tv(nm + 'Value', 120, y, LEFT_W - 120, 23, 'Value', transparent=False, pointing=None)
-    fields += [nm + 'Label.(WidgetTextView).xdb', nm + 'Value.(WidgetTextView).xdb']
-# Полезная область эмблемы занимает первые 108x54 пикселя из 128x64.
+        children=[nm + 'Icon.(WidgetPanel).xdb'], force_pointing=None))
+
+tabs = []
+for nm, x, width in [('Home',12,84),('Names',102,110),('Guilds',218,134)]:
+    tv(nm + 'Title', 0, 0, width, 30, 'BodyCenter')
+    tabs.append(X.button('Tab' + nm, PL(x, 116, width, 30), [
+        {'normal': TRANSP, 'hover': BTN['iconH'], 'pressed': BTN['iconP'], 'reaction': 'mc_tab', 'push': 0},
+        {'normal': CHIP_ON['acc'], 'hover': CHIP_ON_H['acc'], 'pressed': CHIP_ON['acc'], 'reaction': 'mc_tab', 'push': 0}],
+        children=[nm + 'Title.(WidgetTextView).xdb']))
+X.panel('CardLine', PL(12, 150, 576, 1), back=LINE_TEX, transparent=True)
+fields = [ipanel('GuildItem', 2, 8, 36, 'Textures/GuildCommon.Stretch.(WidgetLayerSimpleTexture).xdb', visible=False),
+          tv('GuildTier', 6, 26, 32, 18, 'Tier', visible=False)]
+for nm,x,w in [('FGuild',50,280),('FRank',342,228)]:
+    fields += [tv(nm+'Label',x,2,w,20,'Small3'),tv(nm+'Value',x,22,w,24,'Body')]
+fields += [X.panel('GuildLine', PL(0,55,576,1), back=LINE_TEX, transparent=True),
+           tv('RatingTitle',0,62,250,24,'Sect'),tv('RatingLegend',346,62,224,24,'Small3R')]
 for i, (nm, texture) in enumerate(ARENAS.items()):
-    y = 241 + i * 23
-    fields.append(X.panel(nm + 'Icon', PL(6, y - 2, 64, 32),
-                          back='Textures/' + texture + '.Stretch.(WidgetLayerSimpleTexture).xdb',
-                          transparent=True, visible=False))
-    tv(nm + 'Label', 12, y, 86, 23, 'Small3')
-    tv(nm + 'Score', 66, y, 52, 23, 'Score')
-    tv(nm + 'Info', 122, y, LEFT_W - 122, 23, 'Small3')
-    fields += [nm + s + '.(WidgetTextView).xdb' for s in ('Label', 'Score', 'Info')]
-# ники и гильдии: первая строка — текущее, остальные — история (прокрутка колесом)
-NAME_ROWS, GUILD_ROWS = 4, 4
+    y = 88 + i * 29
+    fields += [X.panel(nm+'Icon',PL(0,y-2,64,32),back='Textures/'+texture+'.Stretch.(WidgetLayerSimpleTexture).xdb',
+                       transparent=True,visible=False),
+               tv(nm+'Label',0,y,96,24,'Small3'), tv(nm+'Score',72,y,70,24,'Score'),
+               tv(nm+'Info',150,y,170,24,'Small3'),tv(nm+'Games',324,y,246,24,'Value')]
+fields.append(X.panel('RatingLine',PL(0,180,576,1),back=LINE_TEX,transparent=True))
+profile = X.panel('Profile',PL(12,158,576,182),children=fields,pick_children=True)
 
+def history(prefix, wheel, guild=False):
+    cells = [tv(prefix+'Num',0,0,48,28,'Small3R'),tv(prefix+'Text',68,0,330,28,'Body')]
+    if guild:
+        cells.append(tv(prefix+'Rank',400,0,164,28,'Small3R'))
+    kids = [X.panel(prefix+'Row'+str(i+1),PL(0,i*30,576,28),back=ROW_CUR if i==0 else TRANSP,
+                    children=cells,wheel=wheel,visible=False) for i in range(15)]
+    return X.panel(prefix+'Area',PL(12,160,576,454),children=kids,wheel=wheel,visible=False)
 
-def history(prefix, title_y, rows_y, wheel, rows, right=None):
-    """Строки истории: текст слева; right — имя второго поля справа (ранг) или None."""
-    tv(prefix + 'Title', 12, title_y, 220, 22, 'Sect', transparent=False)
-    kids_row = []
-    if right:
-        tv(prefix + 'Text', 8, 0, 180, 26, 'Body')
-        tv(prefix + right, 190, 0, LEFT_W - 12 - 190 - 8, 26, 'Small3R')
-        kids_row = [prefix + 'Text.(WidgetTextView).xdb', prefix + right + '.(WidgetTextView).xdb']
-    else:
-        tv(prefix + 'Text', 8, 0, LEFT_W - 12 - 16, 26, 'Body')
-        kids_row = [prefix + 'Text.(WidgetTextView).xdb']
-    kids = [prefix + 'Title.(WidgetTextView).xdb']
-    X.panel(prefix + 'Area', PL(12, rows_y, LEFT_W - 12, rows * 28), transparent=False, wheel=wheel)
-    kids.append(prefix + 'Area.(WidgetPanel).xdb')
-    for i in range(rows):
-        kids.append(X.panel('%sRow%d' % (prefix, i + 1), PL(12, rows_y + i * 28, LEFT_W - 12, 26), back=ROW_CUR if i == 0 else TRANSP,
-                            children=kids_row, wheel=wheel, visible=False))
-    return kids
-
-
-name_rows = history('Names', 312, 338, ('mc_names_up', 'mc_names_down'), NAME_ROWS)
-guild_rows = history('Guilds', 462, 488, ('mc_guilds_up', 'mc_guilds_down'), GUILD_ROWS, right='Rank')
-# правая колонка: заметки
-RX, RW = 324, 264
-tv('NotesTitle', RX, 172, 200, 22, 'Sect', transparent=False, pointing=None)
-note_add = icon_button('NoteAdd', RX + RW - 26, 170, 26, PLUS_IC, 'mc_note_add')
-# Блок заметки подстраивается под текст: высоту блока и текста выставляет lua/UI.lua (те же числа — там).
-#   текст — на всю ширину блока: RW - 20 = 244 px, шрифт AllodsSystem 16, шаг строк 18 px (в расчёте 19);
-#   обычный русский текст ≈ 7,9 px на знак -> около 30 знаков в строке, 300 знаков ≈ 10–11 строк;
-#   самые широкие буквы (Ж, Ш, Щ — 15 px) -> 16 знаков в строке, 300 знаков = 19 строк = 342 px;
-#   область заметок NOTES_H = 432 px вмещает блок с текстом в 396 px, то есть любую заметку целиком.
-# Дата и кнопки прижаты к низу блока (WIDGET_ALIGN_HIGH) и сами едут за его высотой.
-# Блоков в пуле 6: столько коротких заметок (59 px + 8 px промежуток) помещается в область.
-NOTE_CARDS, NOTES_Y, NOTES_H = 6, 200, 432
-HIGH = 'WIDGET_ALIGN_HIGH'
-tv('NoteText', 10, 6, RW - 20, 23, 'NoteText', multiline=True)
-X.textview('NoteDate', PL(10, None, 198, 18, ay=HIGH, hy=6), '../Texts/Small3.txt')
-note_edit = icon_button('NoteEdit', RW - 52, None, 22, EDIT_IC, 'mc_note_edit', isz=14, ay=HIGH, hy=4)
-note_del = icon_button('NoteDel', RW - 28, None, 22, TRASH_IC, 'mc_note_del', isz=14, ay=HIGH, hy=4)
+history_pages = [history('Names',('mc_names_up','mc_names_down')),
+                 history('Guilds',('mc_guilds_up','mc_guilds_down'),True)]
+RX, RW = 12, 568
+NOTE_CARDS, NOTES_Y, NOTES_H = 7, 382, 214
+tv('NotesTitle', RX, 347, 240, 26, 'Sect')
+note_add = text_button('NoteAdd', 458, 345, 128, 28, '+ Добавить', 'sec', 'mc_note_add')
+note_expand = text_button('NoteExpand', 322, 345, 130, 28, 'Развернуть', 'sec', 'mc_note_expand')
+note_fold = text_button('NoteFold', 322, 157, 130, 28, 'Свернуть', 'sec', 'mc_note_expand', visible=False)
+tv('NoteLimit', 458, 345, 128, 28, 'Small3C', visible=False)
+tv('NoteText', 10, 29, RW - 20, 23, 'NoteText', multiline=True)
+tv('NoteDate', 10, 4, RW - 76, 21, 'Small3')
+note_edit = icon_button('NoteEdit', RW - 52, 3, 22, EDIT_IC, 'mc_note_edit', isz=14)
+note_del = icon_button('NoteDel', RW - 28, 3, 22, TRASH_IC, 'mc_note_del', isz=14)
 note_cards = []
 for i in range(NOTE_CARDS):
-    note_cards.append(X.panel('NoteCard%d' % (i + 1), PL(RX, NOTES_Y + i * 67, RW, 59), back=NOTE_FRAME,
-                              children=['NoteText.(WidgetTextView).xdb', 'NoteDate.(WidgetTextView).xdb', note_edit, note_del],
-                              wheel=('mc_notes_up', 'mc_notes_down'), visible=False))
-tv('NotesEmpty', RX, 300, RW, 24, 'HintCenter')
-notes_empty_add = text_button('NotesEmptyAdd', RX + (RW - 170) // 2, 332, 170, 32, 'Добавить заметку', 'sec', 'mc_note_add')
-tv('NotesMore', RX, NOTES_Y + NOTES_H + 2, RW, 18, 'Small3C')
-X.panel('NotesArea', PL(RX, NOTES_Y, RW, NOTES_H), transparent=False, wheel=('mc_notes_up', 'mc_notes_down'))
-card_delete = text_button('CardDelete', 12, 616, 170, 32, 'Удалить из базы', 'dsoft', 'mc_card_delete', force_pointing=None)
+    note_cards.append(X.panel('NoteCard%d' % (i+1),PL(RX,NOTES_Y,RW,59),back=NOTE_FRAME,
+                              children=['NoteText.(WidgetTextView).xdb','NoteDate.(WidgetTextView).xdb',note_edit,note_del],
+                              wheel=('mc_notes_up','mc_notes_down'),visible=False))
+tv('NotesEmpty',RX,420,RW,24,'HintCenter')
+notes_empty_add = text_button('NotesEmptyAdd',215,456,170,32,'Добавить заметку','sec','mc_note_add')
+tv('NotesMore',RX,598,RW,18,'Small3C')
+X.panel('NotesArea',PL(RX,NOTES_Y,RW,NOTES_H),transparent=False,wheel=('mc_notes_up','mc_notes_down'))
+footer = [X.panel('FooterLine',PL(12,617,576,1),back=LINE_TEX,transparent=True),
+          tv('FUidLabel',328,624,60,26,'Small3R'),tv('FUidValue',390,624,196,26,'Value')]
+card_delete = text_button('CardDelete',12,622,166,30,'Удалить из базы','dsoft','mc_card_delete',force_pointing=None)
 
 # редактор заметки — модальное окно поверх карточки
 # Поле ввода — многострочное: WidgetEditLine с multiline + wrapText (текст переносится по словам,
@@ -589,12 +579,11 @@ X.panel('Editor', PL(0, 0, EW, EH, 'WIDGET_ALIGN_CENTER', 'WIDGET_ALIGN_CENTER')
 X.panel('EditorLayer', PL(0, 0, None, None, 'WIDGET_ALIGN_BOTH', 'WIDGET_ALIGN_BOTH'),
         children=['EdScrim.(WidgetPanel).xdb', 'Editor.(WidgetPanel).xdb'], visible=False, priority=100)
 
-X.panel('CardWindow', PL(930, 60, CW, CH), back=WIN_FRAME,
+X.panel('CardWindow', PL(810, 60, CW, CH), back=WIN_FRAME,
         children=card_hdr + ['CardDot.(WidgetPanel).xdb', 'CardNick.(WidgetTextView).xdb', 'CardInfo.(WidgetTextView).xdb'] + cls_slots +
-        card_chips +
-        ['CardLine.(WidgetPanel).xdb'] + fields + name_rows + guild_rows +
-        ['NotesTitle.(WidgetTextView).xdb', note_add, 'NotesArea.(WidgetPanel).xdb'] + note_cards +
-        ['NotesEmpty.(WidgetTextView).xdb', notes_empty_add, 'NotesMore.(WidgetTextView).xdb', card_delete, 'EditorLayer.(WidgetPanel).xdb'],
+        card_chips + tabs + ['CardLine.(WidgetPanel).xdb',profile] + history_pages +
+        ['NotesTitle.(WidgetTextView).xdb',note_add,note_expand,note_fold,'NoteLimit.(WidgetTextView).xdb','NotesArea.(WidgetPanel).xdb'] + note_cards +
+        ['NotesEmpty.(WidgetTextView).xdb',notes_empty_add,'NotesMore.(WidgetTextView).xdb',card_delete] + footer + ['EditorLayer.(WidgetPanel).xdb'],
         visible=False, priority=901)
 
 # ------------------------------------------------------------------ подтверждение (по центру экрана)
