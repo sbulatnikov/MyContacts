@@ -314,6 +314,15 @@ local function RenderList()
 	Show( ui.emptyAdd, canAdd and true or false )
 end
 
+local function FilterSummary()
+	local labels = {}
+	for _, pair in ipairs( { { "neu", "Нейтральные" }, { "pos", "Свои" }, { "neg", "Избегать" },
+		{ "notes", "Заметки" }, { "recent", "24 ч" } } ) do
+		if filt[ pair[1] ] then labels[ #labels+1 ] = pair[2] end
+	end
+	SetText( W( "TargetError" ), table.concat( labels, " · " ) )
+end
+
 local function RenderFilters()
 	for key, f in pairs( ui.filters ) do
 		local on = ( key == "FAll" and not ( filt.neu or filt.pos or filt.neg or filt.recent or filt.notes ) ) or ( key == "FNeu" and filt.neu ) or ( key == "FNeg" and filt.neg ) or ( key == "FPos" and filt.pos ) or
@@ -556,6 +565,13 @@ local function RenderNotes( notes )
 	Show( ui.notesEmpty, #notes == 0 )
 	Show( ui.notesEmptyAdd, #notes == 0 )
 	local more = #notes - notesOff - #hs
+	local track = W( "NoteTrack" )
+	Show( track, #notes > #hs )
+	if #notes > #hs then
+		local height = math.max( 18, math.floor( NOTES_H * #hs / #notes ) )
+		MC.Place( track, { posY = NOTES_Y, sizeY = NOTES_H } )
+		MC.Place( W( "NoteThumb" ), { posY = math.floor( ( NOTES_H - height ) * notesOff / ( #notes - #hs ) ), sizeY = height } )
+	end
 	local clipped = hs[ 1 ] and NoteHeight( notes[ notesOff + 1 ] ) > hs[ 1 ]
 	Show( ui.notesMore, more > 0 or clipped or false )
 	if clipped then SetText( ui.notesMore, "Разверните заметки для полного текста" )
@@ -632,7 +648,7 @@ local function RenderCard()
 		RenderNotes( r.notes or {} )
 	else
 		for _, name in ipairs( { "NotesTitle", "NoteAdd", "NoteLimit", "NoteFold", "NoteExpand",
-			"NotesEmpty", "NotesEmptyAdd", "NotesMore", "NotesArea" } ) do Show( W( name ), false ) end
+			"NoteTrack", "NotesEmpty", "NotesEmptyAdd", "NotesMore", "NotesArea" } ) do Show( W( name ), false ) end
 		for _, card in ipairs( ui.noteCards ) do Show( card.w, false ) end
 	end
 end
@@ -687,16 +703,6 @@ local function RowIndex( w, prefix )
 	end
 	return nil
 end
-
-local FILTER_TIPS = {
-	FAll = "Все игроки, сохранить поиск",
-	CardMarkNeu = "Нейтральный", CardMarkPos = "Свой", CardMarkNeg = "Избегать",
-	FNeu = "Нейтральные. Повторный клик снимает фильтр",
-	FNeg = "Отрицательные. Повторный клик снимает фильтр",
-	FPos = "Положительные. Повторный клик снимает фильтр",
-	FNotes = "Только игроки с заметками",
-	FRecent = "Встреченные за последние 24 часа",
-}
 
 --------------------------------------------------------------------------------
 -- Подтверждение
@@ -776,7 +782,7 @@ end
 local function OpenTarget()
 	local r, err = MC.Game.TargetRecord()
 	if r then
-		SetText( W( "TargetError" ), "" )
+		FilterSummary()
 		listDirty = true
 		UI.OpenCard( r )
 		UI.Render()
@@ -800,13 +806,15 @@ function UI.OnFilter( params )
 	local name = params.widget and params.widget:GetName()
 	if name == "FAll" then
 		for k in pairs( filt ) do filt[ k ] = false end
+		FilterSummary()
 		offset, listDirty = 0, true
 		UI.Render()
 		return
 	end
 	local k = FILTER_KEYS[ name or "" ]
 	if not k then return end
-	filt[ k ] = not filt[ k ]       -- повторный клик снимает фильтр
+	filt[ k ] = not filt[ k ]
+	FilterSummary()
 	offset = 0
 	listDirty = true
 	UI.Render()
@@ -814,6 +822,7 @@ end
 
 function UI.OnReset()
 	for k in pairs( filt ) do filt[ k ] = false end
+	FilterSummary()
 	ui.searchEdit:SetText( WS( "" ) )
 	search, searchL = "", ""
 	offset = 0

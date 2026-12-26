@@ -5,8 +5,8 @@
 --   MyContacts_Cards  — отметка, заметки, история ников и гильдий (только у таких игроков).
 -- В базу попадают:
 --   * игроки с постоянным ID (UniqueId -> GetInstanceId, строка 0x...): группа, отряд, личка;
---   * игроки, добавленные вручную по нику: хранятся всегда, хранятся отдельно от подтверждённых UID.
--- Игроки рядом и цель новых записей не создают, только обновляют известные.
+--   * ручные карточки по нику хранятся отдельно от подтверждённых UID.
+-- Цель без UID создаёт только ручную карточку.
 -- Ключ записи: "U<id>" или "N<ник>@<номер сервера>" (вручную, пока ID неизвестен).
 -- Строки ников, серверов и зон — в кодировке клиента (как отдаёт FromWString).
 --
@@ -409,7 +409,10 @@ function DB.Load()
 		for key, line in pairs( part ) do
 			if type( key ) ~= "string" or type( line ) ~= "string" or keys[ key ] then return false end
 			local f = Split( line )
-			if #f < 15 or f[ 1 ] == "" or ( f[ 9 ] ~= "" and key ~= "U" .. f[ 9 ] ) then return false end
+			if #f < FIXED or f[ 1 ] == "" then return false end
+			if f[ 9 ] ~= "" then
+				if key ~= "U" .. f[ 9 ] then return false end
+			elseif string.sub( key, 1, 1 ) ~= "N" then return false end
 			for i, kind in pairs( { [2] = "shard", [10] = "cls", [12] = "guild" } ) do
 				local ref = tonumber( f[ i ] )
 				if ref and ref > 0 and ( not d[ kind ] or type( d[ kind ][ ref ] ) ~= "string" ) then return false end
@@ -421,7 +424,13 @@ function DB.Load()
 	for key, card in pairs( cards ) do
 		if not keys[ key ] or type( card ) ~= "table" then return false end
 		for _, field in ipairs( { "names", "gh", "notes" } ) do
-			if card[ field ] and type( card[ field ] ) ~= "table" then return false end
+			local list = card[ field ]
+			if list ~= nil then
+				if type( list ) ~= "table" then return false end
+				for _, entry in pairs( list ) do
+					if type( entry ) ~= "table" then return false end
+				end
+			end
 		end
 	end
 	Clear()
@@ -622,30 +631,26 @@ function DB.Touch( info, now )
 	local sh = DB.DictId( "shard", info.shard )
 	local r, isNew, oldName
 
-	if uid then
-		r = DB.FindByUid( uid )
-		if r then
-			if r.nameL ~= nameL or r.sh ~= sh then
-				-- тот же персонаж, другой ник: смена ника
-				if r.nameL ~= nameL then
-					oldName = r.name
-					r.names = r.names or {}
-					table.insert( r.names, 1, { n = r.name, to = now } )
-					cardsDirty = true
-				end
-				Unindex( r )
-				r.name, r.nameL, r.sh = name, nameL, sh
-				Index( r )
-				MarkDirty( r.k )
+	r = DB.FindByUid( uid )
+	if r then
+		if r.nameL ~= nameL or r.sh ~= sh then
+			-- тот же персонаж, другой ник: смена ника
+			if r.nameL ~= nameL then
+				oldName = r.name
+				r.names = r.names or {}
+				table.insert( r.names, 1, { n = r.name, to = now } )
+				cardsDirty = true
 			end
+			Unindex( r )
+			r.name, r.nameL, r.sh = name, nameL, sh
+			Index( r )
+			MarkDirty( r.k )
 		end
-		if not r and info.create then
-			isNew = true
-			r = { k = "U" .. uid, name = name, nameL = nameL, sh = sh, fac = 0, cls = 0, gs = 0, gsAt = 0, mark = 0, first = now, uid = uid }
-			Put( r )
-		end
-	else
-		return nil
+	end
+	if not r and info.create then
+		isNew = true
+		r = { k = "U" .. uid, name = name, nameL = nameL, sh = sh, fac = 0, cls = 0, gs = 0, gsAt = 0, mark = 0, first = now, uid = uid }
+		Put( r )
 	end
 	if not r then return nil end
 

@@ -4,7 +4,7 @@
 -- Без опроса по таймеру и без подписок на отдельных игроков: только общие события.
 -- Новые записи — только с постоянным ID: группа, отряд, личка (входящая и исходящая),
 -- любой канал чата (настройка collectChat).
--- Рядом, цель, осмотр — только обновляют тех, кто уже есть в базе.
+-- Встречи и осмотр используют только подтверждённую связь объекта с UID.
 -- Рейтинг арен 3х3, 6х6 и «Зарубы» читается там же и по тем же правилам, что рейтинг экипировки:
 -- при встрече, у игрока рядом; сам по себе новых записей не создаёт.
 --------------------------------------------------------------------------------
@@ -131,12 +131,13 @@ local function Bind( id, u )
 	return u
 end
 
-local function Confirm( id, expected )
+local function Confirm( id, expected, rosterApi )
 	if not Live( id ) or links[ id ] == false then return nil end
 	local api
 	if raid.IsExist() then
 		if raid.IsPlayerInAvatarsRaid( id ) then api = raid end
 	elseif group.IsExist() and group.IsCreatureInGroup( id ) then api = group end
+	if rosterApi and api ~= rosterApi then return nil end
 	if api then
 		local m = api.GetMemberInfo( id )
 		if not m or m.id ~= id or ( api == group and m.state == GROUP_MEMBER_STATE_MERC ) then return nil end
@@ -150,7 +151,10 @@ local function Confirm( id, expected )
 	return links[ id ]
 end
 
-function G.ClearLinks() links, roster = {}, nil end
+function G.ClearLinks()
+	links, roster, rosterDirty = {}, nil, false
+	for _, r in pairs( DB.players ) do r.liveIcon = nil end
+end
 
 -- Сервер игрока, по подтверждённому UID
 local function ResolveShard( u )
@@ -255,15 +259,15 @@ local function IsVisibleNPC( id )
 	return id ~= nil and object.IsExist( id ) and not object.IsPlayer( id )
 end
 
-local function Members()
+local function Members( only )
 	local res = {}
 	local function add( m, isGroup )
 		if type( m ) ~= "table" then return end
 		-- У наёмника может быть UID игрока даже без видимого объекта.
 		if isGroup and m.state == GROUP_MEMBER_STATE_MERC then return end
 		local key = DB.UidOf( m.uniqueId )
-		if not key or key == selfUid or IsVisibleNPC( m.id ) then return end
-		if m.id and object.IsExist( m.id ) and not Confirm( m.id, m.uniqueId ) then return end
+		if not key or key == selfUid or ( only and ( not only[ key ] or only[ key ] ~= m.id ) ) or IsVisibleNPC( m.id ) then return end
+		if m.id and object.IsExist( m.id ) and not Confirm( m.id, m.uniqueId, isGroup and group or raid ) then return end
 		local name = S( m.name )
 		if name == "" then return end
 		res[ #res + 1 ] = { name = name, uid = m.uniqueId, id = m.id, cls = m.className }
@@ -288,20 +292,28 @@ function G.MarkRoster()
 	rosterDirty = true
 end
 
-local function ProcessRoster()
+-- Частые CHANGED объединяем за один тик. Полную сверку запускают структурные события.
+local changedMembers = {}
+function G.MemberChanged( p )
+	local key = p and DB.UidOf( p.uniqueId )
+	if not key or not p.id then G.MarkRoster() return end
+	if key ~= selfUid then changedMembers[ key ] = p.id end
+end
+
+local function ProcessRoster( only )
 	rosterDirty = false
 	local silent = roster == nil
 	local now = MC.NowMin()
-	local new = {}
+	local new = only and roster or {}
 	local negative = {}
-	for _, m in ipairs( Members() ) do
+	for _, m in ipairs( Members( only ) ) do
 		local l = DB.UidOf( m.uid )
-		new[ l ] = true
 		-- Ожидаем: объект участника недоступен или не является игроком — пропускаем чтение данных юнита
 		local near = m.id ~= nil and object.IsExist( m.id ) and object.IsPlayer( m.id )
 		local shard = near and S( unit.GetPlayerShardName( m.id ) ) or ""
 		if shard == "" then shard = ResolveShard( m.uid ) end
 		local isJoin = not silent and not roster[ l ]
+		new[ l ] = true
 		local info = { name = m.name, shard = shard, uid = m.uid, how = "g", create = true }
 		if not isJoin then info.noSeen = true end
 		if near then
@@ -314,11 +326,17 @@ local function ProcessRoster()
 		local r, isNew, old = DB.Touch( info, now )
 		Touched( r, isNew, old )
 		if r and r.mark == -1 then
-			negative[ #negative + 1 ] = r.name
+			if not only then negative[ #negative + 1 ] = r.name end
 			if isJoin and MC.cfg.warnGroup then Warn( r ) end
 		end
 	end
 	roster = new
+	if only then
+		for key in pairs( new ) do
+			local r = DB.FindByUid( key )
+			if r and r.mark == -1 then negative[ #negative + 1 ] = r.name end
+		end
+	end
 	G.groupNegative = negative
 	MC.UI.RenderButton()
 end
@@ -474,7 +492,9 @@ end
 --------------------------------------------------------------------------------
 local flushIn = 60
 function G.OnSecond()
-	if rosterDirty then ProcessRoster() end
+	if rosterDirty then ProcessRoster()
+	elseif roster and next( changedMembers ) then ProcessRoster( changedMembers ) end
+	if next( changedMembers ) then changedMembers = {} end
 	flushIn = flushIn - 1
 	if flushIn <= 0 then
 		flushIn = 60
@@ -488,6 +508,7 @@ end
 
 -- первый снимок состава — без предупреждений
 function G.Start()
+	changedMembers = {}
 	G.Init()
 	G.InitGuild()
 	ProcessRoster()

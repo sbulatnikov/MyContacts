@@ -545,6 +545,9 @@ for i in range(NOTE_CARDS):
     note_cards.append(X.panel('NoteCard%d' % (i+1),PL(RX,NOTES_Y,RW,59),back=NOTE_FRAME,
                               children=['NoteText.(WidgetTextView).xdb','NoteDate.(WidgetTextView).xdb',note_edit,note_del],
                               wheel=('mc_notes_up','mc_notes_down'),visible=False))
+X.panel('NoteThumb',PL(0,0,5,32),back=THUMB,transparent=True)
+note_track = X.panel('NoteTrack',PL(583,NOTES_Y,5,NOTES_H),back=TRACK,children=['NoteThumb.(WidgetPanel).xdb'],
+                     wheel=('mc_notes_up','mc_notes_down'),visible=False)
 tv('NotesEmpty',RX,420,RW,24,'HintCenter')
 notes_empty_add = text_button('NotesEmptyAdd',215,456,170,32,'Добавить заметку','sec','mc_note_add')
 tv('NotesMore',RX,598,RW,18,'Small3C')
@@ -583,7 +586,7 @@ X.panel('CardWindow', PL(810, 60, CW, CH), back=WIN_FRAME,
         children=card_hdr + ['CardDot.(WidgetPanel).xdb', 'CardNick.(WidgetTextView).xdb', 'CardInfo.(WidgetTextView).xdb'] + cls_slots +
         card_chips + tabs + ['CardLine.(WidgetPanel).xdb',profile] + history_pages +
         ['NotesTitle.(WidgetTextView).xdb',note_add,note_expand,note_fold,'NoteLimit.(WidgetTextView).xdb','NotesArea.(WidgetPanel).xdb'] + note_cards +
-        ['NotesEmpty.(WidgetTextView).xdb',notes_empty_add,'NotesMore.(WidgetTextView).xdb',card_delete] + footer + ['EditorLayer.(WidgetPanel).xdb'],
+        [note_track,'NotesEmpty.(WidgetTextView).xdb',notes_empty_add,'NotesMore.(WidgetTextView).xdb',card_delete] + footer + ['EditorLayer.(WidgetPanel).xdb'],
         visible=False, priority=901)
 
 # ------------------------------------------------------------------ подтверждение (по центру экрана)

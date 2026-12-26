@@ -796,6 +796,21 @@ do
 	STATE.tabard = {name="Накидка", level=2}
 	EVENTS.EVENT_INSPECT_STARTED( {} )
 	check( p.tier == 3, "переиспользованный объект не обновляет знамя" )
+	STATE.group = { { name="Док", uid=uid, id=id } }
+	EVENTS.EVENT_GROUP_MEMBER_CHANGED( {id=id,uniqueId=uid} ) second()
+	local counter = RATING_CALLS
+	for i=1,10 do EVENTS.EVENT_GROUP_MEMBER_CHANGED( {id=id,uniqueId=uid} ) end
+	second()
+	check( RATING_CALLS==counter+3, "повторные CHANGED за тик читают рейтинг один раз" )
+	EVENTS.EVENT_CHAT_MESSAGE( {sender=WS_("Подмена"),senderId=id,senderUniqueId=UID("bad"),chatType=7} )
+	EVENTS.EVENT_INSPECT_STARTED( {} )
+	check( p.tier==3 and not db.FindByUid(db.UidOf(UID("bad"))), "несогласованный UID не получает данные объекта" )
+	STATE.group = {}
+	EVENTS.EVENT_UNITS_CHANGED( {despawned={id}} )
+	EVENTS.EVENT_CHAT_MESSAGE( {sender=WS_("Док"),senderId=id,senderUniqueId=uid,chatType=7} )
+	EVENTS.EVENT_AVATAR_CREATED( {} )
+	EVENTS.EVENT_INSPECT_STARTED( {} )
+	check( p.tier==3, "перезаход очищает привязку ObjectId" )
 	local world = mission.GetWorldTimeMs
 	mission.GetWorldTimeMs = function() return 1795000037000 end
 	for i=1,100 do db.AddNote( p, "Запись "..i ) end
