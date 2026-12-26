@@ -64,6 +64,10 @@ second()
 local r = MC.DB.FindByName( "Хмурыйпёс", MC.DB.DictId( "shard", "Нить судьбы" ) )
 check( r and r.uid == "0x6831" and r.k == "U0x6831", "группа: запись по ID (" .. tostring( r and r.k ) .. ")" )
 STATE.zone = "Сиверия"
+EVENTS.EVENT_UNITS_CHANGED( { spawned = { 10 } } )
+check( r.gs == 0, "совпадение ника не разрешает обновить ГС" )
+STATE.group[1].id = 10
+EVENTS.EVENT_GROUP_MEMBER_CHANGED( {id=10, uniqueId=UID("h1")} ) second()
 EVENTS.EVENT_UNITS_CHANGED( { spawned = { 10 }, despawned = {} } )
 check( r.fac == 1 and r.gs == 41250 and MC.DB.DictName( "cls", r.cls ) == "Воин", "рядом: известному обновлены фракция, ГС, класс" )
 STATE.zone = nil
@@ -156,15 +160,15 @@ check( r.name == "Бородач" and r.names and r.names[ 1 ].n == "Хмуры�
 check( chatHas( "сменил ник на \"Бородач\"" ), "смена ника: сообщение в чат" )
 check( MC.DB.FindByName( "Бородач", r.sh ) == r and MC.DB.FindByName( "Хмурыйпёс", r.sh ) == nil, "индекс по нику обновлён" )
 
--- 6. Ручное добавление: хранится всегда, ID подтягивается при встрече
+-- 6. Ручное добавление: хранится всегда, карточка без UID остаётся отдельной
 local man = MC.DB.AddManual( "Ксандр", "Нить судьбы" )
 check( man.man and man.k:sub( 1, 1 ) == "N" and not man.uid, "вручную: запись по нику без ID" )
 MC.DB.SetMark( man, -1 )
 CHAT = {}
 STATE.group = { { name = "Ксандр", uid = UID( "k9" ) } }
 EVENTS.EVENT_GROUP_MEMBER_ADDED( {} ) second()
-check( man.uid == "0x6b39" and man.k == "U0x6b39" and man.man, "вручную: ID подтянут из группы, запись осталась ручной" )
-check( chatHas( "Игрок \"Ксандр\" помечен негативным" ), "вручную: предупреждение при первой встрече в группе" )
+check( not man.uid and MC.DB.FindByUid( "0x6b39" ).mark == 0, "отметка по нику не переносится на UID" )
+check( not chatHas( "помечен негативным" ), "нет предупреждения по одному нику" )
 STATE.group = {}
 EVENTS.EVENT_GROUP_MEMBER_REMOVED( {} ) second()
 
@@ -180,9 +184,7 @@ CHAT = {}
 local z = MC.DB.AddManual( "Злобоглаз", "Нить судьбы" )
 MC.DB.SetMark( z, -1 )
 EVENTS.EVENT_GUILD_MEMBER_ADDED( { name = WS_( "Злобоглаз" ) } )
-check( chatHas( "Игрок \"Злобоглаз\" помечен негативным" ), "гильдия: предупреждение" )
-EVENTS.EVENT_GUILD_MEMBER_ADDED( { name = WS_( "Злобоглаз" ) } )
-check( #CHAT == 1, "гильдия: дубль события не повторяет" )
+check( not chatHas( "помечен негативным" ), "гильдия: без UID нет предупреждения" )
 
 -- 9. Запись и загрузка: ID сохраняется, ренейм после перезахода
 MC.DB.AddNote( z, "Кидает в рейдах" )
@@ -208,7 +210,7 @@ DATE = { y = 2026, m = 11, d = 13, h = 22, min = 0 }
 
 -- 11. Гильдия и ранг: текущие по последней встрече + история
 UNITS[ 20 ] = { name = "Гильдиец", shard = "Нить судьбы", fac = "Лига", cls = "MAGE", gs = 0, guild = "Адреналин", rank = 4 }
-STATE.group = { { name = "Гильдиец", uid = UID( "g1" ) } }
+STATE.group = { { name = "Гильдиец", id = 20, uid = UID( "g1" ) } }
 EVENTS.EVENT_GROUP_MEMBER_ADDED( {} ) second()
 STATE.group = {}
 EVENTS.EVENT_GROUP_MEMBER_REMOVED( {} ) second()
@@ -220,7 +222,7 @@ UNITS[ 20 ].rank = 2
 EVENTS.EVENT_UNITS_CHANGED( { spawned = { 20 } } )
 check( gr.gr == 2 and gr.gh and #gr.gh == 1 and gr.gh[ 1 ].rk == 4, "смена ранга — в истории" )
 DATE = { y = 2026, m = 11, d = 14, h = 1, min = 0 }
-UNITS[ 20 ].guild = nil
+UNITS[ 20 ].guild = ""
 EVENTS.EVENT_UNITS_CHANGED( { spawned = { 20 } } )
 check( gr.g == 0 and #gr.gh == 2 and gr.gh[ 1 ].g == "Адреналин", "вышел из гильдии — «без гильдии», история 2" )
 MC.DB.Flush() MC.DB.Load()
@@ -240,7 +242,7 @@ STATE.target = 30
 MC.UI.ShowWindow( true )
 click( "mc_target", "TargetBtn" )
 local tg = MC.DB.FindByName( "Целевой", MC.DB.DictId( "shard", "Нить судьбы" ) )
-check( tg and tg.man and tg.gs == 50000 and FIND( "CardNick" ).val == "Целевой", "цель: добавлен вручную, карточка открыта" )
+check( tg and tg.man and tg.gs == 0 and not tg.uid and FIND( "CardNick" ).val == "Целевой", "цель: добавлен вручную, карточка открыта" )
 MC.UI.CloseCard() MC.UI.ShowWindow( false )
 -- правый клик по кнопке аддона: карточка цели без главного окна; нет цели — ошибка внутри главного окна
 click( "mc_main_right", "MCButton" )
@@ -387,11 +389,10 @@ check( MC.DB.Count() == 0, "после очистки загрузка пуст�
 local SH = "Нить судьбы"
 local function meet( id, name, uid, cls )
 	UNITS[ id ] = { name = name, shard = SH, fac = "Лига", cls = cls, gs = 30000 }
-	STATE.group = { { name = name, uid = UID( uid ) } }
+	STATE.group = { { name = name, id = id, uid = UID( uid ) } }
 	EVENTS.EVENT_GROUP_MEMBER_ADDED( {} ) second()
 	STATE.group = {}
 	EVENTS.EVENT_GROUP_MEMBER_REMOVED( {} ) second()
-	EVENTS.EVENT_UNITS_CHANGED( { spawned = { id } } )
 	return MC.DB.FindByName( name, MC.DB.DictId( "shard", SH ) )
 end
 local cm = meet( 50, "Классный", "c1", "MAGE" )
@@ -571,7 +572,7 @@ print( "  запись с рейтингом: " .. tostring( line ) )
 check( fields( line ) == 16 and string.sub( line, -#( "|a3=987,312,40,25," .. T0 ) ) == "|a3=987,312,40,25," .. T0, "рейтинг: хранится в хвосте записи — счёт, место, игры, победы, момент" )
 -- те же числа: база не помечается изменённой, момент чтения прежний
 logFrom = #LOG + 1
-local info = { name = "Аренщик", shard = SH, noSeen = true, a3 = { s = 987, t = 312, g = 40, w = 25 }, a6 = { s = 0, t = 0, g = 0, w = 0 } }
+local info = { name = "Аренщик", uid = UID("a1"), shard = SH, noSeen = true, a3 = { s = 987, t = 312, g = 40, w = 25 }, a6 = { s = 0, t = 0, g = 0, w = 0 } }
 MC.DB.Touch( info, T0 + 5 )
 check( not MC.DB.IsDirty() and ar.a3.at == T0, "рейтинг: повторная встреча с теми же числами не помечает базу изменённой" )
 STATE.target = 60

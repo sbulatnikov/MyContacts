@@ -114,7 +114,7 @@ unit = {
 	GetFactionId = function( id ) local u = id == ME.id and ME or UNITS[ id ] return { GetInfo = function() return { name = WSt( u.fac ) } end } end,
 	GetClass = function( id ) return { className = UNITS[ id ].cls } end,
 	GetGearScore = function( id ) return UNITS[ id ].gs end,
-	GetGuildInfo = function( id ) local g = UNITS[ id ].guild if not g then return nil end return { name = WSt( g ), rank = UNITS[ id ].rank } end,
+	GetGuildInfo = function( id ) local g = UNITS[ id ].guild if not g then return {name=WSt("")} end return { name = WSt( g ), rank = UNITS[ id ].rank } end,
 }
 mission = { GetShardName = function() return WSt( "Нить судьбы" ) end }
 cartographer = { GetCurrentZoneInfo = function() return { zoneName = WSt( STATE.zone or "Новоград" ) } end }
@@ -124,6 +124,14 @@ group = { GetMembers = function()
 	for _, m in ipairs( STATE.group ) do t[ #t + 1 ] = { name = WSt( m.name ), uniqueId = m.uid, id = m.id, state = m.state } end
 	return t
 end }
+group.IsExist = function() return #STATE.group > 0 end
+group.GetMemberInfo = function( id )
+	for _, m in ipairs( group.GetMembers() ) do if m.id == id then return m end end
+end
+group.IsCreatureInGroup = function( id ) return group.GetMemberInfo( id ) ~= nil end
+DRESS_SLOT_TABARD, ITEM_CONT_EQUIPMENT = 10, 1
+unit.GetEquipmentItemIds = function() return { [10] = STATE.tabard } end
+itemLib = { GetItemInfo = function( v ) return v end, GetLevel = function( v ) return v.level end }
 raid = { IsExist = function() return false end }
 guild = {
 	IsExist = function() return true end,

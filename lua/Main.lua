@@ -288,8 +288,10 @@ local function Start()
 	On( "EVENT_SECOND_TIMER", function() CheckPanel() OnSecond() end )
 	On( "EVENT_UNKNOWN_SLASH_COMMAND", OnSlash )
 	On( "EVENT_UNITS_CHANGED", G.OnUnitsChanged )
+	On( "EVENT_UNIT_GUILD_CHANGED", G.OnDataChanged )
+	On( "EVENT_PLAYER_GEAR_SCORE_CHANGED", G.OnDataChanged )
 	On( "EVENT_CHAT_MESSAGE", G.OnChatMessage )
-	for _, ev in ipairs( { "EVENT_GROUP_MEMBER_ADDED", "EVENT_GROUP_MEMBER_REMOVED", "EVENT_GROUP_APPEARED", "EVENT_GROUP_DISAPPEARED",
+	for _, ev in ipairs( { "EVENT_GROUP_MEMBER_CHANGED", "EVENT_RAID_MEMBER_CHANGED", "EVENT_GROUP_MEMBER_ADDED", "EVENT_GROUP_MEMBER_REMOVED", "EVENT_GROUP_APPEARED", "EVENT_GROUP_DISAPPEARED",
 		"EVENT_GROUP_CONVERTED", "EVENT_GROUP_CHANGED", "EVENT_RAID_MEMBER_ADDED", "EVENT_RAID_MEMBER_REMOVED", "EVENT_RAID_APPEARED",
 		"EVENT_RAID_DISAPPEARED", "EVENT_RAID_CHANGED" } ) do
 		On( ev, G.MarkRoster )
@@ -307,7 +309,7 @@ local function Start()
 	-- Ожидаем: события EVENT_AVATAR_DESTROYED нет в документации, но подписка на него проходит без ошибок.
 	-- Если клиент перестанет его знать, ошибка подписки попадёт в mods.txt; подписка стоит последней,
 	-- чтобы не сорвать остальной запуск. База всё равно пишется раз в минуту и при закрытии окна.
-	On( "EVENT_AVATAR_DESTROYED", function() if DB.IsDirty() then DB.Flush() end end )
+	On( "EVENT_AVATAR_DESTROYED", function() G.ClearLinks() if DB.IsDirty() then DB.Flush() end end )
 	InitPanel()
 end
 
