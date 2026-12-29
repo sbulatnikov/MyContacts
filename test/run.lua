@@ -34,14 +34,22 @@ end
 check( MC.DB.Count() == 0, "старт: база пуста" )
 check( CONFIG.MyContacts_Meta and CONFIG.MyContacts_Meta.v == 2, "старт: формат базы 2" )
 check( not MC.DEBUG, "отладка выключена" )
--- база старого формата очищается при загрузке
+-- Защита от очистки при обновлении и откате
 CONFIG.MyContacts_Meta = { v = 1, dict = {} }
 CONFIG.MyContacts_DB_05 = { [ "NСтарый@1" ] = "Старый|1|0|0|0|n|0|0||0|0||0|0" }
 CONFIG.MyContacts_Cards = { [ "NСтарый@1" ] = { mark = -1 } }
 CONFIG.MyContacts_UidLog = { x = { i = "0x1" } }
-MC.DB.Load()
-check( MC.DB.Count() == 0 and CONFIG.MyContacts_DB_05 == nil and CONFIG.MyContacts_Cards == nil and CONFIG.MyContacts_UidLog == nil
-	and CONFIG.MyContacts_Meta.v == 2, "старый формат: база и отладочные секции удалены" )
+for _, version in ipairs( { 1, 3, false } ) do
+	CONFIG.MyContacts_Meta = version and { v = version, dict = {} } or nil
+	local before = CONFIG.MyContacts_Meta
+	local ok = MC.DB.Load()
+	MC.DB.Flush()
+	MC.DB.Wipe()
+	check( not ok and CONFIG.MyContacts_DB_05 and CONFIG.MyContacts_Cards and CONFIG.MyContacts_UidLog
+		and CONFIG.MyContacts_Meta == before, "несовместимая или отсутствующая версия сохранена " .. tostring( version ) )
+end
+CONFIG.MyContacts_DB_05, CONFIG.MyContacts_Cards, CONFIG.MyContacts_UidLog = nil, nil, nil
+check( MC.DB.Load(), "чистая установка после проверки" )
 
 -- 2. Игроки рядом без ID в базу не попадают
 UNITS[ 10 ] = { name = "Хмурыйпёс", shard = "Нить судьбы", fac = "Лига", cls = "WARRIOR", gs = 41250 }
@@ -56,6 +64,10 @@ second()
 local r = MC.DB.FindByName( "Хмурыйпёс", MC.DB.DictId( "shard", "Нить судьбы" ) )
 check( r and r.uid == "0x6831" and r.k == "U0x6831", "группа: запись по ID (" .. tostring( r and r.k ) .. ")" )
 STATE.zone = "Сиверия"
+EVENTS.EVENT_UNITS_CHANGED( { spawned = { 10 } } )
+check( r.gs == 0, "совпадение ника не разрешает обновить ГС" )
+STATE.group[1].id = 10
+EVENTS.EVENT_GROUP_MEMBER_CHANGED( {id=10, uniqueId=UID("h1")} ) second()
 EVENTS.EVENT_UNITS_CHANGED( { spawned = { 10 }, despawned = {} } )
 check( r.fac == 1 and r.gs == 41250 and MC.DB.DictName( "cls", r.cls ) == "Воин", "рядом: известному обновлены фракция, ГС, класс" )
 STATE.zone = nil
@@ -148,15 +160,15 @@ check( r.name == "Бородач" and r.names and r.names[ 1 ].n == "Хмуры�
 check( chatHas( "сменил ник на \"Бородач\"" ), "смена ника: сообщение в чат" )
 check( MC.DB.FindByName( "Бородач", r.sh ) == r and MC.DB.FindByName( "Хмурыйпёс", r.sh ) == nil, "индекс по нику обновлён" )
 
--- 6. Ручное добавление: хранится всегда, ID подтягивается при встрече
+-- 6. Ручное добавление: хранится всегда, карточка без UID остаётся отдельной
 local man = MC.DB.AddManual( "Ксандр", "Нить судьбы" )
 check( man.man and man.k:sub( 1, 1 ) == "N" and not man.uid, "вручную: запись по нику без ID" )
 MC.DB.SetMark( man, -1 )
 CHAT = {}
 STATE.group = { { name = "Ксандр", uid = UID( "k9" ) } }
 EVENTS.EVENT_GROUP_MEMBER_ADDED( {} ) second()
-check( man.uid == "0x6b39" and man.k == "U0x6b39" and man.man, "вручную: ID подтянут из группы, запись осталась ручной" )
-check( chatHas( "Игрок \"Ксандр\" помечен негативным" ), "вручную: предупреждение при первой встрече в группе" )
+check( not man.uid and MC.DB.FindByUid( "0x6b39" ).mark == 0, "отметка по нику не переносится на UID" )
+check( not chatHas( "помечен негативным" ), "нет предупреждения по одному нику" )
 STATE.group = {}
 EVENTS.EVENT_GROUP_MEMBER_REMOVED( {} ) second()
 
@@ -172,9 +184,7 @@ CHAT = {}
 local z = MC.DB.AddManual( "Злобоглаз", "Нить судьбы" )
 MC.DB.SetMark( z, -1 )
 EVENTS.EVENT_GUILD_MEMBER_ADDED( { name = WS_( "Злобоглаз" ) } )
-check( chatHas( "Игрок \"Злобоглаз\" помечен негативным" ), "гильдия: предупреждение" )
-EVENTS.EVENT_GUILD_MEMBER_ADDED( { name = WS_( "Злобоглаз" ) } )
-check( #CHAT == 1, "гильдия: дубль события не повторяет" )
+check( not chatHas( "помечен негативным" ), "гильдия: без UID нет предупреждения" )
 
 -- 9. Запись и загрузка: ID сохраняется, ренейм после перезахода
 MC.DB.AddNote( z, "Кидает в рейдах" )
@@ -200,7 +210,7 @@ DATE = { y = 2026, m = 11, d = 13, h = 22, min = 0 }
 
 -- 11. Гильдия и ранг: текущие по последней встрече + история
 UNITS[ 20 ] = { name = "Гильдиец", shard = "Нить судьбы", fac = "Лига", cls = "MAGE", gs = 0, guild = "Адреналин", rank = 4 }
-STATE.group = { { name = "Гильдиец", uid = UID( "g1" ) } }
+STATE.group = { { name = "Гильдиец", id = 20, uid = UID( "g1" ) } }
 EVENTS.EVENT_GROUP_MEMBER_ADDED( {} ) second()
 STATE.group = {}
 EVENTS.EVENT_GROUP_MEMBER_REMOVED( {} ) second()
@@ -212,14 +222,14 @@ UNITS[ 20 ].rank = 2
 EVENTS.EVENT_UNITS_CHANGED( { spawned = { 20 } } )
 check( gr.gr == 2 and gr.gh and #gr.gh == 1 and gr.gh[ 1 ].rk == 4, "смена ранга — в истории" )
 DATE = { y = 2026, m = 11, d = 14, h = 1, min = 0 }
-UNITS[ 20 ].guild = nil
+UNITS[ 20 ].guild = ""
 EVENTS.EVENT_UNITS_CHANGED( { spawned = { 20 } } )
 check( gr.g == 0 and #gr.gh == 2 and gr.gh[ 1 ].g == "Адреналин", "вышел из гильдии — «без гильдии», история 2" )
 MC.DB.Flush() MC.DB.Load()
 local gr2 = MC.DB.FindByName( "Гильдиец", MC.DB.DictId( "shard", "Нить судьбы" ) )
 check( gr2 and gr2.g == 0 and gr2.gh and #gr2.gh == 2, "гильдии переживают загрузку" )
 MC.UI.ShowWindow( true ) MC.UI.OpenCard( gr2 )
-check( FIND( "FGuildValue" ).val == "Без гильдии" and FIND( "FRankValue" ).val == "—" and FIND( "GuildsTitle" ).val == "Гильдии" and not FIND( "GuildsRow3" ).visible, "карточка: гильдия и история (" .. tostring( FIND( "GuildsTitle" ).val ) .. ")" )
+check( FIND( "FGuildValue" ).val == "Без гильдии" and FIND( "FRankValue" ).val == "—" and FIND( "GuildsTitle" ).val == "Гильдии · 3" and FIND( "GuildsRow3" ).visible, "карточка: гильдия и история (" .. tostring( FIND( "GuildsTitle" ).val ) .. ")" )
 check( FIND( "GuildsRow2" ):GetChildChecked( "GuildsText" ).val == "Адреналин" and FIND( "GuildsRow2" ):GetChildChecked( "GuildsRank" ).val == "Офицер", "история гильдий: название и ранг (" .. tostring( FIND( "GuildsRow2" ):GetChildChecked( "GuildsRank" ).val ) .. ")" )
 check( FIND( "FUidValue" ).val == "6731", "карточка: ID без 0x (" .. tostring( FIND( "FUidValue" ).val ) .. ")" )
 MC.UI.CloseCard() MC.UI.ShowWindow( false )
@@ -232,7 +242,7 @@ STATE.target = 30
 MC.UI.ShowWindow( true )
 click( "mc_target", "TargetBtn" )
 local tg = MC.DB.FindByName( "Целевой", MC.DB.DictId( "shard", "Нить судьбы" ) )
-check( tg and tg.man and tg.gs == 50000 and FIND( "CardNick" ).val == "Целевой", "цель: добавлен вручную, карточка открыта" )
+check( tg and tg.man and tg.gs == 0 and not tg.uid and FIND( "CardNick" ).val == "Целевой", "цель: добавлен вручную, карточка открыта" )
 MC.UI.CloseCard() MC.UI.ShowWindow( false )
 -- правый клик по кнопке аддона: карточка цели без главного окна; нет цели — ошибка внутри главного окна
 click( "mc_main_right", "MCButton" )
@@ -375,24 +385,23 @@ check( FIND( "SetWipe" ).enabled == false, "«Очистить базу» вык
 MC.DB.Load()
 check( MC.DB.Count() == 0, "после очистки загрузка пустая" )
 
--- 14. Карточка: эмблема текущего класса слева от строки сведений
+-- 14. Карточка: эмблема текущего класса справа от ника
 local SH = "Нить судьбы"
 local function meet( id, name, uid, cls )
 	UNITS[ id ] = { name = name, shard = SH, fac = "Лига", cls = cls, gs = 30000 }
-	STATE.group = { { name = name, uid = UID( uid ) } }
+	STATE.group = { { name = name, id = id, uid = UID( uid ) } }
 	EVENTS.EVENT_GROUP_MEMBER_ADDED( {} ) second()
 	STATE.group = {}
 	EVENTS.EVENT_GROUP_MEMBER_REMOVED( {} ) second()
-	EVENTS.EVENT_UNITS_CHANGED( { spawned = { id } } )
 	return MC.DB.FindByName( name, MC.DB.DictId( "shard", SH ) )
 end
 local cm = meet( 50, "Классный", "c1", "MAGE" )
 MC.UI.OpenCard( cm )
 check( cm and FIND( "ClsSlot1" ).visible and FIND( "ClsSlot1" ).tex == "tex:CLS_MAGE", "карточка: эмблема текущего класса (" .. tostring( FIND( "ClsSlot1" ).tex ) .. ")" )
-check( FIND( "CardInfo" ).pl.posX == 46 and string.find( FIND( "CardInfo" ).val, "Маг", 1, true ), "карточка: сведения сдвинуты за эмблему, класс назван текстом" )
+check( FIND( "ClsSlot1" ).pl.posX > 30 and string.find( FIND( "CardInfo" ).val, "Маг", 1, true ), "карточка: эмблема за ником, класс назван текстом" )
 local noCls = MC.DB.AddManual( "Бесклассовый", SH )
 MC.UI.OpenCard( noCls )
-check( not FIND( "ClsSlot1" ).visible and FIND( "CardInfo" ).pl.posX == 12, "карточка: класс неизвестен — эмблемы нет, сведения на месте" )
+check( not FIND( "ClsSlot1" ).visible and FIND( "CardNick" ).pl.sizeX == 558, "карточка: класс неизвестен — эмблемы нет, сведения на месте" )
 local odd = meet( 51, "Новичок", "c2", "SOMENEWCLASS" )
 MC.UI.OpenCard( odd )
 check( not FIND( "ClsSlot1" ).visible and string.find( FIND( "CardInfo" ).val, "SOMENEWCLASS", 1, true ), "карточка: класс без эмблемы остаётся текстом" )
@@ -430,15 +439,32 @@ MC.UI.OpenCard( cm )
 check( FIND( "ClsSlot1" ).tex == "tex:CLS_WARRIOR" and FIND( "ClsSlot1" ).fade == 1 and FIND( "ClsSlot2" ).tex == "tex:CLS_MAGE"
 	and FIND( "ClsSlot2" ).fade == 0.45 and FIND( "ClsSlot3" ).tex == "tex:CLS_DRUID" and FIND( "ClsSlot3" ).visible
 	and not FIND( "ClsSlot4" ).visible, "карточка: ряд эмблем — текущий класс первым, прежние приглушены" )
-check( FIND( "CardInfo" ).pl.posX == 12 + 3 * 30 + 4, "карточка: сведения сдвинуты за три эмблемы" )
+FIND( "CardNick" ).textWidth = 92
+MC.UI.OnSecond()
+check( FIND( "ClsSlot1" ).pl.posX == 130 and FIND( "ClsSlot3" ).pl.posX == 182, "карточка: три эмблемы после ника" )
+do
+	local long = deep( cm )
+	long.name = string.rep( "Ш", 35 )
+	long.cp = {}
+	for i, cls in ipairs( { "Маг", "Друид", "Жрец", "Бард", "Паладин" } ) do long.cp[ i ] = MC.DB.DictId( "cls", cls ) end
+	MC.UI.OpenCard( long )
+	FIND( "CardNick" ).textWidth = 700
+	MC.UI.OnSecond()
+	check( FIND( "ClsSlot6" ).visible and FIND( "ClsSlot6" ).pl.posX + 24 <= 588 and 30 + FIND( "CardNick" ).pl.sizeX + 8 <= FIND( "ClsSlot1" ).pl.posX, "длинный ник и шесть эмблем не перекрываются" )
+	FIND( "CardNick" ).textWidth = nil
+end
 MC.UI.CloseCard()
 -- запись из более новой версии: незнакомые поля хвоста не теряются при перезаписи
 local _, chunkName = stored( "U0x6331" )
+CONFIG.MyContacts_Cards = CONFIG.MyContacts_Cards or {}
+CONFIG.MyContacts_Cards.U0x6331 = { future = { flag = 11 } }
+CONFIG.MyContacts_Meta.future = 99
 CONFIG[ chunkName ][ "U0x6331" ] = packed .. "|q9=1850|zz=x,y"
 MC.DB.Load()
 cm = MC.DB.FindByUid( "0x6331" )
 MC.DB.SetMark( cm, 1 )
 MC.DB.Flush()
+check( CONFIG.MyContacts_Cards.U0x6331.future.flag == 11 and CONFIG.MyContacts_Meta.future == 99, "новые поля карточки и метаданных не потеряны" )
 local again = stored( "U0x6331" )
 check( string.find( again, "|c=" .. ids .. "|q9=1850|zz=x,y", 1, true ) ~= nil, "хвост записи: незнакомые поля сохранены как были (" .. again .. ")" )
 -- база от версии 0.9.2 (15 полей, без хвоста): формат тот же, ничего не очищается и не теряется
@@ -473,19 +499,22 @@ long = string.sub( long, 1, #long - 1 ) .. "!"       -- ровно 300 знак�
 check( MC.CharLen( long ) == 300, "заметка: проверочный текст — 300 знаков" )
 check( typeNote( long ) == "300 / 300" and not FIND( "EditorLayer" ).visible, "ввод: счётчик 300 / 300, заметка сохранена" )
 check( nt.notes and #nt.notes == 1 and nt.notes[ 1 ].t == long, "заметка в 300 знаков сохранена целиком" )
-local lines = MC.LineCount( long, 224 )
+local lines = MC.LineCount( long, 504 )
 local c1 = card( 1 )
-check( lines >= 10 and lines <= 14 and c1.visible and c1.pl.posY == 200 and c1.pl.sizeY == lines * 19 + 40,
+check( lines >= 5 and lines <= 8 and c1.visible and c1.pl.posY == 382 and c1.pl.sizeY == lines * 19 + 40,
 	"заметка в 300 знаков: блок вырос под текст (" .. lines .. " строк, " .. c1.pl.sizeY .. " px)" )
 check( c1:GetChildChecked( "NoteText" ).val == long and c1:GetChildChecked( "NoteText" ).pl.sizeY == lines * 19 + 4,
 	"заметка в 300 знаков: текст показан целиком, высота текста по числу строк" )
-check( MC.LineCount( string.rep( "Щ", 300 ), 224 ) * 19 + 40 > 432, "проверка запаса: 300 широких букв упираются в высоту области" )
 typeNote( string.rep( "Щ", 300 ) )
-check( card( 1 ).pl.sizeY == 432 and card( 1 ):GetChildChecked( "NoteText" ).pl.sizeY == 396 and not card( 2 ).visible,
-	"самая широкая заметка: блок на всю область (текст 396 px при нужных 342), следующая — прокруткой" )
+REACTIONS.mc_note_expand( {} )
+local wide = MC.LineCount( string.rep( "Щ", 300 ), 504 )
+check( card( 1 ).pl.sizeY == wide * 19 + 40 and card( 1 ).pl.posY + card( 1 ).pl.sizeY <= 596,
+	"широкая заметка целиком в области просмотра" )
+if FIND( "NoteFold" ).visible then REACTIONS.mc_note_expand( {} ) end
 MC.DB.DelNote( nt, 1 )
 check( typeNote( "строка один\r\nстрока два" ) == "22 / 300" and nt.notes[ 1 ].t == "строка один строка два", "ввод: перевод строки из буфера — пробел" )
-check( card( 1 ).pl.sizeY == 59 and card( 2 ).visible and card( 2 ).pl.posY == 200 + 59 + 8 and card( 2 ).pl.sizeY == lines * 19 + 40,
+if not FIND( "NoteFold" ).visible then REACTIONS.mc_note_expand( {} ) end
+check( card( 1 ).pl.sizeY == 59 and card( 2 ).visible and card( 2 ).pl.posY == 194 + 59 + 8 and card( 2 ).pl.sizeY == lines * 19 + 40,
 	"короткая заметка — блок в одну строку, длинная под ней" )
 for i = 1, 7 do typeNote( "заметка " .. i ) end
 -- 9 заметок: 8 коротких (59 + 8 px) и длинная в конце; в область входит 6 коротких
@@ -493,10 +522,10 @@ check( card( 6 ).visible and FIND( "NotesMore" ).visible and FIND( "NotesMore" )
 for _ = 1, 20 do REACTIONS.mc_notes_down( {} ) end
 local last
 for i = 1, 6 do if card( i ).visible then last = card( i ) end end
-check( last:GetChildChecked( "NoteText" ).val == long and last.pl.posY + last.pl.sizeY <= 200 + 432 and not FIND( "NotesMore" ).visible,
+check( last:GetChildChecked( "NoteText" ).val == long and last.pl.posY + last.pl.sizeY <= 596 and not FIND( "NotesMore" ).visible,
 	"заметки: прокрутка доходит до последней, длинная заметка видна целиком" )
 for _ = 1, 20 do REACTIONS.mc_notes_up( {} ) end
-check( card( 1 ):GetChildChecked( "NoteText" ).val == "заметка 7" and card( 1 ).pl.posY == 200, "заметки: прокрутка вверх возвращает к началу" )
+check( card( 1 ):GetChildChecked( "NoteText" ).val == "заметка 7" and card( 1 ).pl.posY == 194, "заметки: прокрутка вверх возвращает к началу" )
 -- правка: изменённая заметка меняет высоту блока
 click( "mc_note_edit", "NoteCard1" )
 check( FIND( "EdEdit" ).text == "заметка 7", "правка: в поле ввода — текст заметки" )
@@ -546,7 +575,7 @@ print( "  запись с рейтингом: " .. tostring( line ) )
 check( fields( line ) == 16 and string.sub( line, -#( "|a3=987,312,40,25," .. T0 ) ) == "|a3=987,312,40,25," .. T0, "рейтинг: хранится в хвосте записи — счёт, место, игры, победы, момент" )
 -- те же числа: база не помечается изменённой, момент чтения прежний
 logFrom = #LOG + 1
-local info = { name = "Аренщик", shard = SH, noSeen = true, a3 = { s = 987, t = 312, g = 40, w = 25 }, a6 = { s = 0, t = 0, g = 0, w = 0 } }
+local info = { name = "Аренщик", uid = UID("a1"), shard = SH, noSeen = true, a3 = { s = 987, t = 312, g = 40, w = 25 }, a6 = { s = 0, t = 0, g = 0, w = 0 } }
 MC.DB.Touch( info, T0 + 5 )
 check( not MC.DB.IsDirty() and ar.a3.at == T0, "рейтинг: повторная встреча с теми же числами не помечает базу изменённой" )
 STATE.target = 60
@@ -602,16 +631,19 @@ check( ar and same( ar.a3, 987, 298, 40, 25 ) and ar.a3.at == T2 and same( ar.a6
 -- карточка: «<арена> <счёт> #<место> <побед>/<игр>(<доля побед>%)», даты нет
 MC.UI.OpenCard( ar )
 local function arenaRow( name ) return FIND( name .. "Label" ).val, FIND( name .. "Score" ).val, FIND( name .. "Info" ).val end
+for _, row in ipairs( { "FA3", "FA6", "FZ3" } ) do
+	check( FIND( row .. "Icon" ).visible and not FIND( row .. "Label" ).visible, "значок вместо подписи: " .. row )
+end
 local l3, s3, i3 = arenaRow( "FA3" )
 local l6, s6, i6 = arenaRow( "FA6" )
 do
 	local label, score, info = arenaRow( "FZ3" )
-	check( same( ar.z3, 1610, 17, 10, 7 ) and ar.z3.at == T2 and label == "Заруба 3х3" and score == "1 610" and info == "#17 7/10(70%)",
+	check( same( ar.z3, 1610, 17, 10, 7 ) and ar.z3.at == T2 and label == "Заруба 3х3" and score == "1 610" and info == "#17" and FIND("FZ3Games").val == "7/10 · 70%",
 		"Заруба: отдельный рейтинг пережил ответ nil и загрузку базы, показан в карточке" )
 end
 print( "  карточка: " .. table.concat( { l3, s3, i3 }, " | " ) .. "  //  " .. table.concat( { l6, s6, i6 }, " | " ) )
-check( l3 == "3х3" and s3 == "987" and i3 == "#298 25/40(63%)", "карточка: рейтинг 3х3 — счёт, #место, победы/игры(доля побед)" )
-check( l6 == "6х6" and s6 == "1 440" and i6 == "#1190 81/151(54%)", "карточка: рейтинг 6х6 — большие числа" )
+check( l3 == "3х3" and s3 == "987" and i3 == "#298" and FIND("FA3Games").val == "25/40 · 63%", "карточка: рейтинг 3х3 — счёт, #место, победы/игры(доля побед)" )
+check( l6 == "6х6" and s6 == "1 440" and i6 == "#1190" and FIND("FA6Games").val == "81/151 · 54%", "карточка: рейтинг 6х6 — большие числа" )
 -- новый сезон: пришли нули — прежний рейтинг убран, в карточке «нет данных»
 RATING[ 60 ] = { [ A3 ] = games( 0, 0, 0, 0 ) }
 see( 3080 )
@@ -646,7 +678,7 @@ do
 	ENUM_RatingArenaType_3x3_Shuffle = shuffle
 end
 MC.UI.OpenCard( ar )
-check( same( ar.a6, 15, 0, 1, 0 ) and ar.a3 == nil and FIND( "FA6Info" ).val == "#— 0/1(0%)" and FIND( "FA6Score" ).val == "15",
+check( same( ar.a6, 15, 0, 1, 0 ) and ar.a3 == nil and FIND( "FA6Info" ).val == "#—" and FIND("FA6Games").val == "0/1 · 0%" and FIND( "FA6Score" ).val == "15",
 	"запись 0.9.4: рейтинг дописан при встрече; места ещё нет — прочерк" )
 MC.UI.CloseCard()
 UNITS[ 60 ], RATING[ 60 ] = nil, nil
@@ -689,6 +721,140 @@ if MC.Probe then
 	p.PerfHealth( { sysName = "MyContacts", timeMs = 5, deltaFps = 50, maxDeltaFps = 60 } )
 	p.PerfHealth( { sysName = "MyContacts", timeMs = 5, deltaFps = 50, maxDeltaFps = 60 } )
 	check( #LOG == logs + 1 and logCount( logs + 1, "PERF ENGINE", "delta_fps=50" ) == 1, "просадка движка записана без потока повторов" )
+end
+
+do
+	local db = MC.DB
+	db.Wipe()
+	local function seed( id, name, ... )
+		local r = db.Touch( { name = "Тест" .. id, uid = UID( id ), shard = SH, create = true } )
+		db.SetMark( r, -1 )
+		r.name, r.names = name, {}
+		for i, n in ipairs( { ... } ) do r.names[ i ] = { n = n, to = 100 - i } end
+		return r.k
+	end
+	local a, b = "Лоб Буйных", "Матрёна Коновалова"
+	local k = seed( "s1", b, a, "Сент", a, "Сент", "Прежний" )
+	local same = seed( "s2", "Дука", a, "Дука" )
+	local unknown = seed( "s3", a, b, a )
+	local lone = seed( "s7", b )
+	db.Get( lone ).names = nil
+	db.SetMark( db.Get( lone ), 0 )
+	db.AddNote( db.Get( unknown ), "сохранить", 124 )
+	local busy = seed( "s4", a, "Занят" )
+	local first, other = seed( "s5", a, "Спорный" ), seed( "s6", b, "Спорный" )
+	db.AddManual( "Занят", SH )
+	db.AddNote( db.Get( k ), "важно", 123 )
+	local total, uid = db.Count(), db.Get( unknown ).uid
+	db.Flush() db.Load()
+	local fixed = db.Get( k )
+	check( fixed.name == "Сент" and db.FindByName( "Сент", fixed.sh ) == fixed and db.FindByUid( fixed.uid ) == fixed, "восстановление: ник и оба индекса" )
+	check( fixed.names and #fixed.names == 1 and fixed.names[ 1 ].n == "Прежний" and fixed.names[ 1 ].to == 95, "восстановление: сохранена настоящая смена ника" )
+	check( db.Get( same ).names == nil and db.Get( same ).name == "Дука", "восстановление: очищены циклы" )
+	check( db.Count() == total - 2 and not db.Get( unknown ) and not db.FindByUid( uid ) and not db.Get( lone ), "только наёмники: убраны карточки с историей и без неё" )
+	check( db.Get( busy ).name == a and db.Get( first ).name == a and db.Get( other ).name == b, "восстановление: спорные ники остаются" )
+	db.Flush() db.Load()
+	fixed = db.Get( k )
+	local archived = CONFIG.MyContacts_MercArchive[ unknown ].card
+	check( archived.mark == -1 and archived.notes[ 1 ].t == "сохранить" and #archived.names == 2, "наёмники: оригинал карточки сохранён отдельно" )
+	check( db.Count() == total - 2 and not db.Get( unknown ) and not db.Get( lone ) and not CONFIG.MyContacts_Cards[ unknown ], "наёмники не возвращаются после перезагрузки" )
+	check( not db.IsDirty() and fixed.mark == -1 and fixed.notes[ 1 ].t == "важно" and fixed.mercBackup.name == b and #fixed.mercBackup.names == 5, "восстановление: повторная загрузка, отметка, заметка и копия" )
+	check( not db.Touch( { name = a, uid = UID( "s1" ) } ) and fixed.name == "Сент", "наёмник без объекта не возвращается через чат" )
+	db.Wipe()
+	check( not CONFIG.MyContacts_MercArchive, "полный сброс очищает и архив наёмников" )
+end
+
+do
+	local original = MC.Tex
+	MC.Tex = function( key )
+		if key ~= "MODE_FZ3" then return original( key ) end
+	end
+	MC.UI.Init()
+	check( not FIND( "FZ3Icon" ).visible and FIND( "FZ3Label" ).visible and FIND( "FZ3Score" ).pl.posX == 100 and FIND( "FA3Icon" ).visible, "без текстуры Зарубы остаётся подпись, другие значки на месте" )
+	MC.Tex = original
+end
+
+do
+	local db = MC.DB
+	local id, uid = 955, UID( "banner" )
+	UNITS[id] = { name="Док", shard=SH, fac="Лига", cls="WARRIOR", gs=123456, guild="Альфа", rank=0 }
+	STATE.group = { { name="Док", uid=uid, id=id }, { name="Наёмник", uid=uid, state=GROUP_MEMBER_STATE_MERC } }
+	EVENTS.EVENT_GROUP_MEMBER_CHANGED( {} ) second()
+	local p = db.FindByUid( db.UidOf(uid) )
+	-- При смене лидера у наёмника остаётся UID нанимателя. После выхода
+	-- игрока в очереди может остаться событие с этим же UID.
+	local owner, merc = STATE.group[1], STATE.group[2]
+	merc.id = 956
+	STATE.group = { merc, owner }
+	EVENTS.EVENT_GROUP_MEMBER_CHANGED( {id=merc.id, uniqueId=uid} )
+	EVENTS.EVENT_GROUP_CHANGED( {} ) second()
+	STATE.group = { merc }
+	EVENTS.EVENT_GROUP_MEMBER_REMOVED( {id=id, uniqueId=uid} )
+	EVENTS.EVENT_GROUP_MEMBER_CHANGED( {id=merc.id, uniqueId=uid} ) second()
+	check( p.name == "Док" and not (p.names and p.names[1]) and db.FindByUid(db.UidOf(uid)) == p,
+		"общий UID при перестановке и выходе участника не переносит имя наёмника" )
+	STATE.group = { owner, merc }
+	EVENTS.EVENT_GROUP_CHANGED( {} ) second()
+	STATE.inspect = id
+	for i, name in ipairs( { "Воеводы", "Хранителя", "Тактика" } ) do
+		STATE.tabard = { name = "Знамя " .. name, level=i }
+		EVENTS.EVENT_INSPECT_STARTED( {} )
+		MC.UI.OpenCard( p )
+		check( p.name == "Док" and p.tier == i and FIND("GuildTier").val == string.rep("I",i), "осмотр с UID, уровень " .. i )
+	end
+	STATE.tabard = nil
+	EVENTS.EVENT_INSPECT_STARTED( {} )
+	check( p.tier == 3 and p.tabard == "BannerTactics", "пустой ответ не стирает знамя" )
+	STATE.group = {}
+	EVENTS.EVENT_UNITS_CHANGED( {despawned={id}} )
+	STATE.tabard = {name="Накидка", level=2}
+	EVENTS.EVENT_INSPECT_STARTED( {} )
+	check( p.tier == 3, "переиспользованный объект не обновляет знамя" )
+	STATE.group = { { name="Док", uid=uid, id=id } }
+	EVENTS.EVENT_GROUP_MEMBER_CHANGED( {id=id,uniqueId=uid} ) second()
+	local counter = RATING_CALLS
+	for i=1,10 do EVENTS.EVENT_GROUP_MEMBER_CHANGED( {id=id,uniqueId=uid} ) end
+	second()
+	check( RATING_CALLS==counter+3, "повторные CHANGED за тик читают рейтинг один раз" )
+	EVENTS.EVENT_CHAT_MESSAGE( {sender=WS_("Подмена"),senderId=id,senderUniqueId=UID("bad"),chatType=7} )
+	EVENTS.EVENT_INSPECT_STARTED( {} )
+	check( p.tier==3 and not db.FindByUid(db.UidOf(UID("bad"))), "несогласованный UID не получает данные объекта" )
+	STATE.group = {}
+	EVENTS.EVENT_UNITS_CHANGED( {despawned={id}} )
+	EVENTS.EVENT_CHAT_MESSAGE( {sender=WS_("Док"),senderId=id,senderUniqueId=uid,chatType=7} )
+	EVENTS.EVENT_AVATAR_CREATED( {} )
+	EVENTS.EVENT_INSPECT_STARTED( {} )
+	check( p.tier==3, "перезаход очищает привязку ObjectId" )
+	local world = mission.GetWorldTimeMs
+	mission.GetWorldTimeMs = function() return 1795000037000 end
+	for i=1,100 do db.AddNote( p, "Запись "..i ) end
+	check( #p.notes == 99 and p.notes[1].t == "Запись 99", "лимит заметок без удаления старых" )
+	local stamp = MC.NoteTime( p.notes[1].c, p.notes[1].utc )
+	DATE.h = DATE.h + 2
+	check( stamp ~= MC.NoteTime( p.notes[1].c, p.notes[1].utc ) and stamp:match(":%d%d:%d%d$"), "пояс и секунды" )
+	mission.GetWorldTimeMs = world
+	for i=1,99 do db.Touch( {uid=uid, name="Ник"..i, shard=SH, guild="Г"..i, rank=2} ) end
+	db.Flush()
+	check( db.Load(), "повторная загрузка истории" )
+	p = db.FindByUid( db.UidOf(uid) )
+	check( p.tier==3 and #p.names==99 and #p.gh==99 and #p.notes==99 and p.notes[1].utc, "история, заметки и знамя сохранены" )
+	MC.UI.OpenCard(p)
+	check( FIND("NoteLimit").visible and not FIND("NoteAdd").visible, "99 заметок в карточке" )
+	click("mc_tab","TabNames")
+	check( FIND("NamesArea").visible and not FIND("Profile").visible and not FIND("NoteCard1").visible, "вкладка ников" )
+	for i=1,100 do MC.UI.OnNamesDown() end
+	check( FIND("NamesRow1"):GetChildChecked("NamesNum").val=="100" and FIND("NamesRow15"):GetChildChecked("NamesNum").val=="1", "история от 100 до 1" )
+	click("mc_tab","TabGuilds")
+	for i=1,100 do MC.UI.OnGuildsDown() end
+	check( FIND("GuildsArea").visible and FIND("GuildsRow15"):GetChildChecked("GuildsNum").val=="1", "100 записей гильдий" )
+	click("mc_tab","TabHome")
+	check( FIND("NoteCard1").visible and not FIND("GuildsArea").visible, "возврат на главную" )
+	MC.UI.CloseCard()
+	local broken = {z="повреждено"}
+	CONFIG.MyContacts_DB_00 = broken
+	check( not db.Load(), "повреждение блокирует запись" )
+	db.Flush()
+	check( CONFIG.MyContacts_DB_00 == broken, "данные сохранены при ошибке" )
 end
 
 print( fails == 0 and "ВСЁ ОК" or ( "ОШИБОК: " .. fails ) )

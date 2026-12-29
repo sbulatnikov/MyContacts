@@ -5,15 +5,15 @@
 --   MyContacts_Cards  — отметка, заметки, история ников и гильдий (только у таких игроков).
 -- В базу попадают:
 --   * игроки с постоянным ID (UniqueId -> GetInstanceId, строка 0x...): группа, отряд, личка;
---   * игроки, добавленные вручную по нику: хранятся всегда, ID подтянется при встрече.
--- Игроки рядом и цель новых записей не создают, только обновляют известные.
+--   * ручные карточки по нику хранятся отдельно от подтверждённых UID.
+-- Цель без UID создаёт только ручную карточку.
 -- Ключ записи: "U<id>" или "N<ник>@<номер сервера>" (вручную, пока ID неизвестен).
 -- Строки ников, серверов и зон — в кодировке клиента (как отдаёт FromWString).
 --
 -- Как расширять запись, не очищая базу. Строка записи — 15 постоянных полей через «|», за ними
 -- «хвост» из необязательных полей вида ключ=значение («…|m|c=3,7»). Версия аддона, которая ключа
 -- не знает, поле не теряет: хранит как есть (r.ext) и пишет обратно. Поэтому SCHEMA при добавлении
--- поля НЕ меняем (смена SCHEMA стирает базу у всех). Новое поле (так добавлены рейтинги арен a3 и a6):
+-- поля НЕ меняем. Новое поле (так добавлены рейтинги арен a3 и a6):
 --   1) придумать короткий ключ из латинских букв и цифр;
 --   2) добавить его в TAIL: pack( r ) -> строка или nil (nil — поле не пишется, так у большинства
 --      игроков запись не растёт), unpack( r, значение );
@@ -27,8 +27,10 @@ local DB = MC.DB
 local NCHUNK = 64
 local META = "MyContacts_Meta"
 local CARDS = "MyContacts_Cards"
+local MERC_ARCHIVE = "MyContacts_MercArchive"
 local SEP = "|"
-local SCHEMA = 2        -- формат базы; при другом формате база очищается при загрузке
+local SCHEMA = 2        -- формат базы; при несовместимом формате запись запрещена
+local locked, metadata = true, {}
 -- секции прошлых версий и проверок 0.1.1
 local LEGACY = { "MyContacts_Test", "MyContacts_T1", "MyContacts_T2", "MyContacts_Scan", "MyContacts_UidLog" }
 
@@ -86,7 +88,7 @@ local function MarkDirty( key )
 end
 
 local function HasCard( r )
-	return ( r.mark and r.mark ~= 0 ) or ( r.notes and #r.notes > 0 ) or ( r.names and #r.names > 0 ) or ( r.gh and #r.gh > 0 ) or false
+	return r.cardExtra ~= nil or r.mercBackup ~= nil or ( r.mark and r.mark ~= 0 ) or ( r.notes and #r.notes > 0 ) or ( r.names and #r.names > 0 ) or ( r.gh and #r.gh > 0 ) or false
 end
 
 local function Clean( s )
@@ -122,6 +124,19 @@ end
 -- c — прежние классы игрока (номера словаря cls через запятую, недавние первыми).
 -- Текущий класс лежит в постоянном поле cls, поэтому у игрока с одним классом хвоста нет.
 local TAIL = {
+	tb = {
+		pack = function( r )
+			if r.tabard then return r.tabard .. "," .. ( r.tier or 0 ) end
+		end,
+		unpack = function( r, v )
+			local kind, tier = string.match( v, "^(%a+),([0-3])$" )
+			if kind then r.tabard, r.tier = kind, tonumber( tier )
+			else
+				r.ext = r.ext or {}
+				r.ext[ #r.ext + 1 ] = "tb=" .. v
+			end
+		end,
+	},
 	a3 = ArenaField( "a3" ),
 	a6 = ArenaField( "a6" ),
 	z3 = ArenaField( "z3" ),
@@ -290,65 +305,200 @@ end
 
 -- Полная очистка базы: в памяти и на диске (вместе с секциями прошлых версий)
 function DB.Wipe()
+	if locked then return 0 end
+	metadata = {}
 	local n = count
 	Clear()
 	for i = 0, NCHUNK - 1 do Write( ChunkName( i ), nil ) end
 	Write( CARDS, nil )
+	Write( MERC_ARCHIVE, nil )
 	for _, name in ipairs( LEGACY ) do Write( name, nil ) end
 	Write( META, { v = SCHEMA, dict = dict } )
 	MC.Log( "база очищена, удалено записей:", n ) --@debug
 	return n
 end
 
-function DB.Load()
-	Clear()
-	local meta = Read( META ) or {}
-	if meta.v ~= SCHEMA then
-		MC.Log( "база формата", tostring( meta.v ), "— очищаю (новый формат", SCHEMA .. ")" ) --@debug
-		DB.Wipe()
-		return
+-- Только точные имена из подтверждённых ложных переименований.
+local mercNames = { [ "Лоб Буйных" ] = true, [ "Матрёна Коновалова" ] = true }
+
+-- У автоматически собранной записи нет ни одного имени игрока.
+local function OnlyMercs( r, card )
+	if not r.uid or r.man or not mercNames[ r.name ] then return false end
+	if card == nil then return true end
+	if type( card ) ~= "table" or card.mercBackup then return false end
+	if card.names == nil then return true end
+	if type( card.names ) ~= "table" then return false end
+	for _, item in pairs( card.names ) do
+		if type( item ) ~= "table" or not mercNames[ item.n ] then return false end
 	end
-	local d = type( meta.dict ) == "table" and meta.dict or {}
+	return true
+end
+
+local function RepairNames()
+	local plans, claimed = {}, {}
+	for _, r in pairs( P ) do
+		if r.uid and r.names then
+			local name = not mercNames[ r.name ] and r.name or nil
+			local prev, history, changed = name, {}, not name
+			for _, item in ipairs( r.names ) do
+				if mercNames[ item.n ] then
+					changed = true
+				elseif not name then
+					name, prev = item.n, item.n
+				elseif item.n ~= prev then
+					history[ #history + 1 ] = item
+					prev = item.n
+				end
+			end
+			-- Ожидаем: в истории неоднозначный ник — оставляем карточку как есть.
+			if changed and name and name ~= "" and not string.find( name, " ", 1, true ) then
+				local nk = NameKey( MC.Lower( name ), r.sh )
+				claimed[ nk ] = ( claimed[ nk ] or 0 ) + 1
+				plans[ r ] = { name = name, nk = nk, history = history }
+			end
+		end
+	end
+	for r, plan in pairs( plans ) do
+		if r.name == plan.name or ( claimed[ plan.nk ] == 1 and not byName[ plan.nk ] ) then
+			r.mercBackup = r.mercBackup or { name = r.name, names = r.names }
+			r.names = #plan.history > 0 and plan.history or nil
+			cardsDirty = true
+			if r.name ~= plan.name then
+				Unindex( r )
+				r.name, r.nameL = plan.name, MC.Lower( plan.name )
+				Index( r )
+				MarkDirty( r.k )
+			end
+		end
+	end
+end
+
+local function HasStorage()
+	if Read( CARDS ) or Read( MERC_ARCHIVE ) then return true end
+	for i = 0, NCHUNK - 1 do
+		if Read( ChunkName( i ) ) then return true end
+	end
+	for _, name in ipairs( LEGACY ) do if Read( name ) then return true end end
+	return false
+end
+
+local cardFields = { mark = true, notes = true, names = true, gh = true, mercBackup = true }
+function DB.Load()
+	locked = true
+	DB.upgrading = false
+	local meta = userMods.GetGlobalConfigSection( META )
+	-- Ожидаем: при первом запуске нет ни метаданных, ни секций базы.
+	if meta == nil and not HasStorage() then
+		Clear()
+		metadata = { v = SCHEMA, dict = dict, writer = MC.VERSION }
+		Write( META, metadata )
+		locked = false
+		return true
+	end
+	-- Ожидаем: неподдерживаемая версия или частично утраченные метаданные — прекращаем загрузку без записи.
+	if type( meta ) ~= "table" or meta.v ~= SCHEMA or type( meta.dict ) ~= "table" then return false end
+	local d = meta.dict
+	for _, kind in ipairs( { "shard", "zone", "cls", "guild" } ) do
+		if d[ kind ] ~= nil and type( d[ kind ] ) ~= "table" then return false end
+	end
+	-- Проверяем все части до миграции. Запись поверх неполной базы запрещена.
+	local chunks, keys = {}, {}
+	for n = 0, NCHUNK - 1 do
+		local part = Read( ChunkName( n ) ) or {}
+		chunks[ n ] = part
+		for key, line in pairs( part ) do
+			if type( key ) ~= "string" or type( line ) ~= "string" or keys[ key ] then return false end
+			local f = Split( line )
+			if #f < FIXED or f[ 1 ] == "" then return false end
+			if f[ 9 ] ~= "" then
+				if key ~= "U" .. f[ 9 ] then return false end
+			elseif string.sub( key, 1, 1 ) ~= "N" then return false end
+			for i, kind in pairs( { [2] = "shard", [10] = "cls", [12] = "guild" } ) do
+				local ref = tonumber( f[ i ] )
+				if ref and ref > 0 and ( not d[ kind ] or type( d[ kind ][ ref ] ) ~= "string" ) then return false end
+			end
+			keys[ key ] = true
+		end
+	end
+	local cards = Read( CARDS ) or {}
+	for key, card in pairs( cards ) do
+		if not keys[ key ] or type( card ) ~= "table" then return false end
+		for _, field in ipairs( { "names", "gh", "notes" } ) do
+			local list = card[ field ]
+			if list ~= nil then
+				if type( list ) ~= "table" then return false end
+				for _, entry in pairs( list ) do
+					if type( entry ) ~= "table" then return false end
+				end
+			end
+		end
+	end
+	Clear()
+	metadata = meta
 	for _, kind in ipairs( { "shard", "zone", "cls", "guild" } ) do
 		dict[ kind ] = type( d[ kind ] ) == "table" and d[ kind ] or {}
 		dictIdx[ kind ] = {}
 		for i, s in ipairs( dict[ kind ] ) do dictIdx[ kind ][ s ] = i end
 	end
+	local archive
 	local t0 = MC.NowMs() --@debug
 	for n = 0, NCHUNK - 1 do
-		local c = Read( ChunkName( n ) )
+		local c = chunks[ n ]
 		if c then
 			for key, s in pairs( c ) do
 				if type( key ) == "string" and type( s ) == "string" then
 					local r = Unpack( key, s )
-					P[ key ] = r
-					count = count + 1
-					Index( r )
+					if OnlyMercs( r, cards[ key ] ) then
+						-- Сохраняем оригинал вне списка, поиска и индексов игроков.
+						archive = archive or Read( MERC_ARCHIVE ) or {}
+						archive[ key ] = { data = s, card = cards[ key ] }
+						MarkDirty( key )
+						if cards[ key ] then cardsDirty = true end
+					else
+						P[ key ] = r
+						count = count + 1
+						Index( r )
+					end
 				end
 			end
 		end
 	end
-	local cards = Read( CARDS ) or {}
+	if archive then Write( MERC_ARCHIVE, archive ) end
 	for key, c in pairs( cards ) do
 		local r = P[ key ]
 		if r and type( c ) == "table" then
+			for k, v in pairs( c ) do
+				if not cardFields[ k ] then
+					r.cardExtra = r.cardExtra or {}
+					r.cardExtra[ k ] = v
+				end
+			end
 			r.mark = tonumber( c.mark ) or 0
 			r.notes = type( c.notes ) == "table" and c.notes or nil
+			r.mercBackup = c.mercBackup
 			r.names = type( c.names ) == "table" and c.names or nil
 			r.gh = type( c.gh ) == "table" and c.gh or nil
 		end
 	end
-	dirty = {}
-	cardsDirty, metaDirty = false, false
-	DB.version = DB.version + 1
+	RepairNames()
+	DB.upgrading = metadata.writer ~= MC.VERSION
+	if DB.upgrading then
+		metadata.writer, metaDirty = MC.VERSION, true
+	end
 	MC.Log( "база загружена:", count, "записей за", MC.NowMs() - t0, "мс" ) --@debug
+	locked = false
+	return true
 end
 
 function DB.Flush()
+	if locked then return end
 	local t0 = MC.NowMs() --@debug
 	local n = 0
 	if metaDirty then
-		Write( META, { v = SCHEMA, dict = dict } )
+		metadata.dict = metadata.dict or {}
+		for k, v in pairs( dict ) do metadata.dict[ k ] = v end
+		metadata.v = SCHEMA
+		Write( META, metadata )
 		metaDirty = false
 	end
 	if next( dirty ) then
@@ -364,7 +514,10 @@ function DB.Flush()
 	if cardsDirty then
 		local cards = {}
 		for key, r in pairs( P ) do
-			if HasCard( r ) then cards[ key ] = { mark = r.mark ~= 0 and r.mark or nil, notes = r.notes, names = r.names, gh = r.gh } end
+			if HasCard( r ) then
+				cards[ key ] = { mark = r.mark ~= 0 and r.mark or nil, notes = r.notes, names = r.names, mercBackup = r.mercBackup, gh = r.gh }
+				for k, v in pairs( r.cardExtra or {} ) do cards[ key ][ k ] = v end
+			end
 		end
 		Write( CARDS, cards )
 		cardsDirty = false
@@ -383,10 +536,11 @@ end
 --------------------------------------------------------------------------------
 function DB.UidOf( u )
 	-- Ожидаем: UID есть не всегда (дальний игрок, сообщение без отправителя) — тогда nil
-	if u == nil or apitype( u ) ~= "UniqueId" then return nil end
+	if not u or apitype( u ) ~= "UniqueId" then return nil end
 	local inst = u:GetInstanceId()
 	if inst == nil then return nil end
-	return string.match( tostring( inst ), "0x%x+" )
+	local key = string.match( tostring( inst ), "0x%x+" )
+	if key and not string.match( key, "^0x0+$" ) then return key end
 end
 
 --------------------------------------------------------------------------------
@@ -466,102 +620,37 @@ end
 --------------------------------------------------------------------------------
 -- Изменения
 --------------------------------------------------------------------------------
-local function Rekey( r, newKey )
-	if r.k == newKey then return end
-	local card = HasCard( r )
-	Remove( r )
-	r.k = newKey
-	Put( r )
-	if card then cardsDirty = true end
-end
-
-local function Merge( dst, src )
-	if ( src.seen or 0 ) > ( dst.seen or 0 ) then dst.seen, dst.zone, dst.how = src.seen, src.zone, src.how end
-	if ( src.gsAt or 0 ) > ( dst.gsAt or 0 ) then dst.gs, dst.gsAt = src.gs, src.gsAt end
-	-- рейтинг арен — тот, что прочитан позже
-	for _, key in ipairs( ARENA_KEYS ) do
-		local a = src[ key ]
-		if a and ( not dst[ key ] or a.at > dst[ key ].at ) then dst[ key ] = a end
-	end
-	if src.first and src.first > 0 and ( not dst.first or dst.first == 0 or src.first < dst.first ) then dst.first = src.first end
-	if ( dst.mark or 0 ) == 0 then dst.mark = src.mark end
-	if src.notes then
-		dst.notes = dst.notes or {}
-		for _, n in ipairs( src.notes ) do dst.notes[ #dst.notes + 1 ] = n end
-	end
-	if dst.fac == 0 then dst.fac = src.fac end
-	if dst.cls == 0 then dst.cls = src.cls end
-	-- классы второй записи дописываем в конец прежних (текущий класс dst остаётся текущим)
-	local extra = { src.cls or 0 }
-	for _, id in ipairs( src.cp or {} ) do extra[ #extra + 1 ] = id end
-	for _, id in ipairs( extra ) do
-		if id ~= 0 and id ~= dst.cls and not HadClass( dst, id ) then
-			dst.cp = dst.cp or {}
-			dst.cp[ #dst.cp + 1 ] = id
-		end
-	end
-	if src.man then dst.man = true end
-	if HasCard( src ) then cardsDirty = true end
-end
-
--- Встреча с игроком.
--- info: name (строка), shard (строка), uid (UniqueId или nil), fac, cls (строка), gs, how, zone (строка),
---       guild (строка; "" — без гильдии; nil — неизвестно), rank (число),
---       a3, a6, z3 (рейтинг арен: { s = счёт, t = место, g = игр, w = побед }; nil — игра данных не дала,
---       прежнее значение остаётся),
---       create (можно завести новую запись — только если есть UID),
---       noSeen (не считать встречей: только UID и ник)
--- Без UID запись только находится по нику и обновляется, новая не создаётся.
--- Возвращает запись, isNew, старый ник (если заметили смену ника)
+-- Ручная карточка не доказывает принадлежность ника. Не переносим её данные на UID.
 function DB.Touch( info, now )
 	local name = info.name
-	if not name or name == "" then return nil end
+	if not name or name == "" or mercNames[ name ] then return nil end
 	now = now or MC.NowMin() or 0
+	local uid = DB.UidOf( info.uid )
+	if not uid then return nil end
 	local nameL = MC.Lower( name )
 	local sh = DB.DictId( "shard", info.shard )
-	local nk = NameKey( nameL, sh )
-	local uid = DB.UidOf( info.uid )
 	local r, isNew, oldName
 
-	if uid then
-		r = DB.FindByUid( uid )
-		if r then
-			if r.nameL ~= nameL or r.sh ~= sh then
-				-- тот же персонаж, другой ник: смена ника
-				local other = byName[ nk ] and P[ byName[ nk ] ]
-				if other and other ~= r and not other.uid then
-					-- новый ник был добавлен вручную — сливаем в эту запись
-					Merge( r, other )
-					Remove( other )
-				end
-				if r.nameL ~= nameL then
-					oldName = r.name
-					r.names = r.names or {}
-					table.insert( r.names, 1, { n = r.name, to = now } )
-					cardsDirty = true
-				end
-				Unindex( r )
-				r.name, r.nameL, r.sh = name, nameL, sh
-				Index( r )
-				MarkDirty( r.k )
+	r = DB.FindByUid( uid )
+	if r then
+		if r.nameL ~= nameL or r.sh ~= sh then
+			-- тот же персонаж, другой ник: смена ника
+			if r.nameL ~= nameL then
+				oldName = r.name
+				r.names = r.names or {}
+				table.insert( r.names, 1, { n = r.name, to = now } )
+				cardsDirty = true
 			end
-		else
-			local cand = byName[ nk ] and P[ byName[ nk ] ]
-			if cand and not cand.uid then
-				-- запись, добавленная вручную по нику: теперь известен её ID
-				r = cand
-				r.uid = uid
-				Rekey( r, "U" .. uid )
-			end
-			-- ник есть в базе, но с другим ID: это другой персонаж (ник освободился и занят)
+			Unindex( r )
+			r.name, r.nameL, r.sh = name, nameL, sh
+			Index( r )
+			MarkDirty( r.k )
 		end
-		if not r and info.create then
-			isNew = true
-			r = { k = "U" .. uid, name = name, nameL = nameL, sh = sh, fac = 0, cls = 0, gs = 0, gsAt = 0, mark = 0, first = now, uid = uid }
-			Put( r )
-		end
-	else
-		r = byName[ nk ] and P[ byName[ nk ] ]
+	end
+	if not r and info.create then
+		isNew = true
+		r = { k = "U" .. uid, name = name, nameL = nameL, sh = sh, fac = 0, cls = 0, gs = 0, gsAt = 0, mark = 0, first = now, uid = uid }
+		Put( r )
 	end
 	if not r then return nil end
 
@@ -579,17 +668,24 @@ function DB.Touch( info, now )
 	-- гильдия и ранг: только когда игра отдала данные (info.guild == "" — без гильдии, nil — неизвестно)
 	if info.guild ~= nil then
 		local g = DB.DictId( "guild", info.guild )
-		local rank = ( g ~= 0 and tonumber( info.rank ) ) or 0
+		local rank = g == 0 and 0 or tonumber( info.rank )
+		if rank == nil then rank = r.g == g and r.gr or -1 end
 		if r.g == nil then
 			r.g, r.gr, r.gFrom = g, rank, now
 			changed = true
 		elseif r.g ~= g or ( r.gr or 0 ) ~= rank then
 			r.gh = r.gh or {}
 			table.insert( r.gh, 1, { g = DB.DictName( "guild", r.g ), rk = r.gr or 0, from = r.gFrom or 0, to = now } )
-			while #r.gh > 30 do table.remove( r.gh ) end
+
 			r.g, r.gr, r.gFrom = g, rank, now
 			cardsDirty = true
 			changed = true
+		end
+	end
+	if info.tabard then
+		local tier = info.tier or ( info.tabard == r.tabard and r.tier ) or 0
+		if info.tabard ~= r.tabard or tier ~= r.tier then
+			r.tabard, r.tier, changed = info.tabard, tier, true
 		end
 	end
 	if info.noSeen then
@@ -614,8 +710,9 @@ function DB.SetMark( r, m )
 end
 
 function DB.AddNote( r, text, now )
+	if r.notes and #r.notes >= 99 then return false end
 	r.notes = r.notes or {}
-	table.insert( r.notes, 1, { t = text, c = now or MC.NowMin() or 0 } )
+	table.insert( r.notes, 1, { t = text, c = now or MC.NowMin() or 0, utc = not now and MC.UtcSeconds() or nil } )
 	cardsDirty = true
 	MarkDirty( r.k )
 end
@@ -625,6 +722,7 @@ function DB.EditNote( r, i, text, now )
 	if not n then return end
 	n.t = text
 	n.e = now or MC.NowMin() or 0
+	n.editedUtc = not now and MC.UtcSeconds() or nil
 	cardsDirty = true
 	MarkDirty( r.k )
 end
@@ -641,11 +739,10 @@ function DB.Delete( r )
 	Remove( r )
 end
 
--- Ручное добавление по нику: хранится всегда; ID подтянется, когда игрок окажется
--- в группе, отряде или напишет в чат
+-- Ручные записи хранятся отдельно.
 function DB.AddManual( name, shard )
 	local sh = DB.DictId( "shard", shard )
-	local r = DB.FindByName( name, sh )
+	local r = P[ "N" .. NameKey( MC.Lower( name ), sh ) ]
 	if r then
 		if not r.man then r.man = true MarkDirty( r.k ) end
 		return r, false
@@ -674,7 +771,7 @@ function DB.Cleanup( days, maxPlain, now, dryRun )
 	local plain = {}
 	local removed = 0
 	for _, r in pairs( P ) do
-		if not HasCard( r ) and not r.man then
+		if not HasCard( r ) and not r.man and not r.tabard then
 			if ( r.seen or 0 ) > 0 and r.seen < limit then
 				removed = removed + 1
 				if not dryRun then Remove( r ) end

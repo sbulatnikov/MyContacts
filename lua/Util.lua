@@ -4,7 +4,7 @@
 --------------------------------------------------------------------------------
 Global( "MC", {} )
 
-MC.VERSION = "0.9.13"
+MC.VERSION = "0.10.0"
 MC.tick = 0               -- секунды с запуска (EVENT_SECOND_TIMER)
 MC.NICK_MIN = 3
 MC.NICK_MAX = 14
@@ -326,6 +326,21 @@ function MC.FmtMin( v )
 	local rest = v - days * 1440
 	local y, m, d = MC.CivilFromDays( days + DAY2000 )
 	return string.format( "%02d.%02d.%04d %02d:%02d", d, m, y, math.floor( rest / 60 ), rest % 60 )
+end
+
+-- В конфиге у новых заметок время UTC в секундах, у старых только локальные минуты.
+function MC.UtcSeconds()
+	local ms = mission.GetWorldTimeMs and mission.GetWorldTimeMs()
+	if type( ms ) == "number" and ms > 0 then return math.floor( ms / 1000 ) end
+end
+
+function MC.NoteTime( minutes, utc )
+	local now = utc and MC.UtcSeconds()
+	local localMin = now and MC.NowMin()
+	-- Ожидаем: старая заметка или нет связи с сервером — показываем исходную дату без выдуманных секунд.
+	if not localMin then return MC.FmtMin( minutes ) end
+	local shift = math.floor( ( localMin - now / 60 ) / 15 + 0.5 ) * 15
+	return MC.FmtMin( math.floor( utc / 60 ) + shift ) .. string.format( ":%02d", utc % 60 )
 end
 
 function MC.FmtDate( v )

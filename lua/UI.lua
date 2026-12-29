@@ -15,35 +15,34 @@ local ui = {}
 UI.ui = ui
 UI.view = "main"
 
-local ROWS, ROW_H, WHEEL_ROWS = 16, 28, 3
-local NAME_ROWS = 4         -- строк в «Ники»: первая — текущий, остальные — история
-local GUILD_ROWS = 4        -- строк в «Гильдии» (название слева, ранг справа): первая — текущая
+local ROWS, ROW_H, WHEEL_ROWS = 16, 31, 3
+local NAME_ROWS = 15         -- строк в «Ники»: первая — текущий, остальные — история
+local GUILD_ROWS = 15        -- строк в «Гильдии» (название слева, ранг справа): первая — текущая
 -- рейтинг арен в карточке: поле записи (DB.lua), имя строки виджетов (gen/build.py), подпись
 local ARENAS = {
 	{ key = "a3", row = "FA3", label = "3х3" },
 	{ key = "a6", row = "FA6", label = "6х6" },
 	{ key = "z3", row = "FZ3", label = "Заруба 3х3" },
 }
-local TRACK_H = 450
+local TRACK_H = 496
 -- эмблемы классов в карточке (размеры — как в gen/build.py): первая — текущий класс,
 -- остальные — классы, на которых игрок был замечен раньше
 local CLS_SLOTS = 6
-local CLS_X, CLS_STEP, CLS_GAP = 12, 30, 4
+local NICK_X, CLS_STEP, CLS_GAP = 30, 26, 8
 local CARD_W = 600
 -- заметки в карточке (числа — как в gen/build.py): блок заметки подстраивается под текст
-local NOTE_CARDS = 6                    -- блоков в пуле
-local NOTES_Y, NOTES_H = 200, 432       -- область заметок в окне карточки
+local NOTE_CARDS = 7                    -- блоков в пуле
+local NOTES_Y, NOTES_H = 382, 214       -- область заметок в окне карточки
 local NOTE_GAP = 8                      -- промежуток между блоками
-local NOTE_TEXT_W = 244                 -- ширина текста заметки
+local NOTE_TEXT_W = 548                 -- ширина текста заметки
 local NOTE_FIT = 0.92                   -- запас: ширины символов в MC.LineCount приблизительные
 local NOTE_LINE_H = 19                  -- строка шрифта 16 (в игре шаг 18 px) с запасом
-local NOTE_TOP, NOTE_FOOT = 6, 30       -- отступ над текстом; место под дату и кнопки
+local NOTE_TOP, NOTE_FOOT = 29, 7       -- отступ над текстом; место под дату и кнопки
 local NOTE_TEXT_PAD = 4                 -- запас высоты текста (выносные элементы последней строки)
 
 local filt = { neu = false, neg = false, pos = false, notes = false, recent = false }
 local search, searchL = "", ""
 local items = {}
-local counts = { neu = 0, neg = 0, pos = 0 }
 local offset = 0
 local selected = nil
 local listDirty = true
@@ -52,6 +51,7 @@ local menuRec = nil
 local cardRec = nil
 local cardDirty = false
 local notesOff = 0
+local page, expanded = "TabHome", false
 local namesOff, guildsOff = 0, 0
 local editor = nil          -- { mode = "add" | "edit", index, orig }
 local confirm = nil         -- { ok = function }
@@ -96,18 +96,16 @@ function UI.Init()
 	ui.sortIcon = W( "SortBtnIcon" )
 	ui.target = W( "TargetBtn" ); ui.targetIcon = W( "TargetBtnIcon" )
 	ui.filters = {}
-	for _, k in ipairs( { "FNeu", "FNeg", "FPos", "FNotes", "FRecent" } ) do
+	for _, k in ipairs( { "FAll", "FNeu", "FNeg", "FPos", "FNotes", "FRecent" } ) do
 		local b = W( k )
-		-- у «С заметками» и «За 24 часа» числа нет (запрос несуществующего ребёнка пишет ошибку в mods.txt)
-		local hasCount = k == "FNeu" or k == "FNeg" or k == "FPos"
-		ui.filters[ k ] = { w = b, icon = Child( b, k .. "Icon" ), count = hasCount and Child( b, k .. "Count" ) or nil }
+		ui.filters[ k ] = { w = b, icon = Child( b, k .. "Icon" ) }
 	end
 	ui.reset = W( "FReset" )
 	ui.rows = {}
 	for i = 1, ROWS do
 		local row = W( "Row" .. i )
 		ui.rows[ i ] = { w = row, btn = Child( row, "RowBtn" ), mark = Child( Child( row, "RowMark" ), "RowMarkIcon" ),
-			dot = Child( row, "RowDot" ), nick = Child( row, "RowNick" ), note = Child( row, "RowNote" ), ren = Child( row, "RowRen" ) }
+			dot = Child( row, "RowDot" ), gs = Child( row, "RowGS" ), total = Child( row, "RowNotes" ), nick = Child( row, "RowNick" ), small = Child( row, "RowSmall" ), note = Child( row, "RowNote" ), ren = Child( row, "RowRen" ) }
 	end
 	ui.track = W( "ScrollTrack" )
 	ui.thumb = W( "ScrollThumb" )
@@ -146,9 +144,10 @@ function UI.Init()
 	for i = 1, CLS_SLOTS do ui.clsSlots[ i ] = W( "ClsSlot" .. i ) end
 	ui.cardChips = { [ 0 ] = W( "CardMarkNeu" ), [ 1 ] = W( "CardMarkPos" ), [ -1 ] = W( "CardMarkNeg" ) }
 	ui.cardChipIcons = { [ 0 ] = W( "CardMarkNeuIcon" ), [ 1 ] = W( "CardMarkPosIcon" ), [ -1 ] = W( "CardMarkNegIcon" ) }
-	SetText( W( "CardMarkNeuText" ), "Нейтральный" )
-	SetText( W( "CardMarkPosText" ), "Положительный" )
-	SetText( W( "CardMarkNegText" ), "Отрицательный" )
+	SetText( W( "HomeTitle" ), "Главная" )
+	SetText( W( "RatingTitle" ), "Рейтинг" )
+	SetText( W( "RatingLegend" ), "Победы / бои" )
+	SetText( W( "NoteLimit" ), "Лимит 99" )
 	ui.fields = { uid = W( "FUidValue" ),
 		guild = W( "FGuildValue" ), rank = W( "FRankValue" ) }
 	SetText( W( "FGuildLabel" ), "Гильдия" )
@@ -156,19 +155,28 @@ function UI.Init()
 	SetText( W( "FUidLabel" ), "UID" )
 	ui.arenas = {}
 	for i, a in ipairs( ARENAS ) do
-		ui.arenas[ i ] = { score = W( a.row .. "Score" ), info = W( a.row .. "Info" ) }
-		SetText( W( a.row .. "Label" ), a.label )
+		ui.arenas[ i ] = { score = W( a.row .. "Score" ), info = W( a.row .. "Info" ), games = W( a.row .. "Games" ) }
+		local icon, label = W( a.row .. "Icon" ), W( a.row .. "Label" )
+		local available = MC.Tex( "MODE_" .. a.row ) ~= nil
+		SetText( label, a.label )
+		Show( icon, available )
+		Show( label, not available )
+		-- Ожидаем: нет текстуры режима — оставляем место для полного названия.
+		if not available and a.key == "z3" then
+			MC.Place( ui.arenas[ i ].score, { posX = 100 } )
+			MC.Place( ui.arenas[ i ].info, { posX = 156, sizeX = 144 } )
+		end
 	end
 	ui.namesTitle = W( "NamesTitle" )
 	ui.guildsTitle = W( "GuildsTitle" )
 	ui.nameRows, ui.guildRows = {}, {}
 	for i = 1, NAME_ROWS do
 		local row = W( "NamesRow" .. i )
-		ui.nameRows[ i ] = { w = row, nick = Child( row, "NamesText" ) }
+		ui.nameRows[ i ] = { w = row, num = Child( row, "NamesNum" ), nick = Child( row, "NamesText" ) }
 	end
 	for i = 1, GUILD_ROWS do
 		local grow = W( "GuildsRow" .. i )
-		ui.guildRows[ i ] = { w = grow, nick = Child( grow, "GuildsText" ), rank = Child( grow, "GuildsRank" ) }
+		ui.guildRows[ i ] = { w = grow, num = Child( grow, "GuildsNum" ), nick = Child( grow, "GuildsText" ), rank = Child( grow, "GuildsRank" ) }
 	end
 	ui.notesTitle = W( "NotesTitle" )
 	ui.noteCards = {}
@@ -191,7 +199,7 @@ function UI.Init()
 	ui.cfText = W( "CfText" )
 	ui.cfOk = W( "CfOk" )
 
-	SetText( ui.searchHint, "Поиск по нику" )
+	SetText( ui.searchHint, "Ник, прежний ник или UID" )
 	Show( ui.main, false )
 	Show( ui.card, false )
 	Show( ui.menu, false )
@@ -214,20 +222,18 @@ end
 
 local function Rebuild()
 	local res = {}
-	local c = { neu = 0, neg = 0, pos = 0 }
 	local anyMark = filt.neu or filt.neg or filt.pos
 	local now = MC.NowMin() or 0
 	local q = searchL
 	for _, r in pairs( DB.players ) do
 		local m = r.mark or 0
-		if m == 0 then c.neu = c.neu + 1 elseif m == 1 then c.pos = c.pos + 1 else c.neg = c.neg + 1 end
 		local ok = true
 		if anyMark then ok = ( m == 0 and filt.neu ) or ( m == 1 and filt.pos ) or ( m == -1 and filt.neg ) end
 		if ok and filt.notes then ok = r.notes ~= nil and #r.notes > 0 end
 		if ok and filt.recent then ok = ( r.seen or 0 ) >= now - 1440 end
 		r._match = false
 		if ok and q ~= "" then
-			if not string.find( r.nameL, q, 1, true ) then
+			if not string.find( r.nameL, q, 1, true ) and not ( r.uid and string.find( MC.Lower( r.uid ), q, 1, true ) ) then
 				ok = false
 				if r.names then
 					for _, n in ipairs( r.names ) do
@@ -248,30 +254,10 @@ local function Rebuild()
 		end )
 	end
 	items = res
-	counts = c
 	builtVersion = DB.version
 	listDirty = false
 	local maxOff = math.max( 0, #items - ROWS )
 	if offset > maxOff then offset = maxOff end
-end
-
-local function ChipCount( key, n )
-	local f = ui.filters[ key ]
-	if not f or not f.count then return end
-	local s = n > 99999 and "99к+" or tostring( n )
-	SetText( f.count, s )
-	if f.shown == s then return end
-	f.shown = s
-	-- иконка и число вместе по центру чипа
-	local tw = math.floor( MC.CharLen( s ) * 8.5 + 0.5 )
-	local x0 = math.floor( ( 70 - ( 14 + 6 + tw ) ) / 2 )
-	local pi = f.icon:GetPlacementPlain()
-	pi.posX = x0
-	f.icon:SetPlacementPlain( pi )
-	local pc = f.count:GetPlacementPlain()
-	pc.posX = x0 + 20
-	pc.sizeX = tw + 6
-	f.count:SetPlacementPlain( pc )
 end
 
 local thumbDrag = false     -- ползунок тянут мышью: его положение задаёт DnD, мы только листаем список
@@ -296,11 +282,20 @@ local function RenderList()
 		local row, r = ui.rows[ i ], items[ offset + i ]
 		if r then
 			SetTex( row.mark, "MARK_" .. MARK_KEY[ r.mark or 0 ] )
-			SetTex( row.dot, FAC_DOT[ r.fac or 0 ] or "DOT_NONE" )
+			local sys = MC.CLASS_SYS[ DB.DictName( "cls", r.cls ) ]
+			SetTex( row.dot, sys and ( "CLS_" .. sys ) or "DOT_NONE" )
+			SetText( row.gs, ( r.gs or 0 ) > 0 and MC.Num( r.gs ) or "—" )
+			local n = r.notes and #r.notes or 0
+			SetText( row.total, n > 0 and tostring( math.min( 99, n ) ) or "" )
+			MC.Place( row.nick, { sizeX = n > 0 and 130 or ( r.names and 158 or 170 ) } )
 			SetText( row.nick, r.name )
+			local compact = MC.CharLen( r.name ) > 10 and MC.LineCount( r.name, n > 0 and 146 or 179 ) > 1
+			Show( row.nick, not compact )
+			Show( row.small, compact )
+			if compact then SetText( row.small, r.name ) end
 			Show( row.note, r.notes ~= nil and #r.notes > 0 )
-			Show( row.ren, r._match and true or false )
-			SetVariant( row.btn, ( r == selected and 1 ) or ( r._match and 2 ) or 0 )
+			Show( row.ren, r.names ~= nil and #r.names > 0 )
+			SetVariant( row.btn, ( r == selected and 1 ) or 0 )
 			Show( row.w, true )
 		else
 			Show( row.w, false )
@@ -319,16 +314,25 @@ local function RenderList()
 	Show( ui.emptyAdd, canAdd and true or false )
 end
 
+local function FilterSummary()
+	local labels = {}
+	for _, pair in ipairs( { { "neu", "Нейтральные" }, { "pos", "Свои" }, { "neg", "Избегать" },
+		{ "notes", "Заметки" }, { "recent", "24 ч" } } ) do
+		if filt[ pair[1] ] then labels[ #labels+1 ] = pair[2] end
+	end
+	SetText( W( "TargetError" ), table.concat( labels, " · " ) )
+end
+
 local function RenderFilters()
 	for key, f in pairs( ui.filters ) do
-		local on = ( key == "FNeu" and filt.neu ) or ( key == "FNeg" and filt.neg ) or ( key == "FPos" and filt.pos ) or
+		local on = ( key == "FAll" and not ( filt.neu or filt.pos or filt.neg or filt.recent or filt.notes ) ) or ( key == "FNeu" and filt.neu ) or ( key == "FNeg" and filt.neg ) or ( key == "FPos" and filt.pos ) or
 			( key == "FNotes" and filt.notes ) or ( key == "FRecent" and filt.recent )
 		SetVariant( f.w, on and 1 or 0 )
-		if key == "FNeu" then SetTex( f.icon, on and "MARK_NEU" or "MARK_NEU_OFF" ) ChipCount( key, counts.neu )
-		elseif key == "FNeg" then SetTex( f.icon, on and "MARK_NEG" or "MARK_NEG_OFF" ) ChipCount( key, counts.neg )
-		elseif key == "FPos" then SetTex( f.icon, on and "MARK_POS" or "MARK_POS_OFF" ) ChipCount( key, counts.pos )
+		if key == "FNeu" then SetTex( f.icon, on and "MARK_NEU" or "MARK_NEU_OFF" )
+		elseif key == "FNeg" then SetTex( f.icon, on and "MARK_NEG" or "MARK_NEG_OFF" )
+		elseif key == "FPos" then SetTex( f.icon, on and "MARK_POS" or "MARK_POS_OFF" )
 		elseif key == "FNotes" then SetTex( f.icon, on and "NOTE_CHIP_ON" or "NOTE_CHIP" )
-		else SetTex( f.icon, on and "CLOCK_ON" or "CLOCK" ) end
+		elseif key == "FRecent" then SetTex( f.icon, on and "CLOCK_ON" or "CLOCK" ) end
 	end
 	Enable( ui.reset, AnyFilter() )
 	SetTex( ui.sortIcon, MC.cfg.sortByName and "SORT_NAME" or "SORT_TIME" )
@@ -355,8 +359,7 @@ local function RenderSettings()
 	end
 	local marked, withNotes = DB.Stats()
 	if oldCount == nil then oldCount = DB.Cleanup( cfg.cleanupDays, cfg.maxPlain, nil, true ) end
-	SetText( ui.stats, "В базе " .. MC.Num( DB.Count() ) .. " · отмечено " .. marked .. " · с заметками " .. withNotes ..
-		" · старых " .. oldCount )
+	SetText( ui.stats, "Отметок " .. marked .. " · с записями " .. withNotes .. " · старых " .. oldCount )
 	Enable( ui.cleanNow, oldCount > 0 )
 	Enable( ui.wipe, DB.Count() > 0 )
 end
@@ -425,7 +428,7 @@ end
 UI.RANKS = { [ 0 ] = "Лидер", "Казначей", "Офицер", "Ветеран", "Старшина", "Рядовой", "Дублёр", "Новобранец", "Штрафник", "Изгой" }
 
 local function RankName( rank )
-	if rank == nil then return nil end
+	if rank == nil or rank < 0 then return nil end
 	return UI.RANKS[ rank ] or ( "ранг " .. rank )
 end
 
@@ -462,15 +465,28 @@ local function RenderArenas( r )
 		local row = ui.arenas[ i ]
 		local score, info = UI.ArenaTexts( r[ a.key ] )
 		SetText( row.score, score )
-		SetText( row.info, info )
+		local result = r[ a.key ]
+		SetText( row.info, result and ( "#" .. ( result.t > 0 and tostring( result.t ) or "—" ) ) or info )
+		local stats = ""
+		if result and result.g > 0 then
+			stats = MC.Num( result.w ) .. "/" .. MC.Num( result.g ) .. " · " .. math.floor( result.w * 100 / result.g + 0.5 ) .. "%"
+		end
+		SetText( row.games, stats )
 	end
 end
 
--- Эмблемы классов слева от строки сведений: первая — текущий класс, прежние — приглушены.
--- Строка сведений сдвигается на ширину показанных эмблем.
+-- Ширина ника известна только после первого кадра.
+local classNick, classCount, measureNick
+local function PlaceClasses( width )
+	local x = math.min( NICK_X + width + CLS_GAP, CARD_W - 12 - classCount * CLS_STEP )
+	for i = 1, classCount do
+		MC.Place( ui.clsSlots[ i ], { posX = x + ( i - 1 ) * CLS_STEP } )
+	end
+end
+
 -- names — названия классов (текущий первым). Класс, эмблемы которого в аддоне нет (новый в игре
 -- или имя не распознано), пропускаем: он остаётся текстом в строке сведений.
-local function RenderClasses( names )
+local function RenderClasses( names, nick )
 	local n = 0
 	for i, name in ipairs( names ) do
 		local sys = MC.CLASS_SYS[ name ]
@@ -481,8 +497,12 @@ local function RenderClasses( names )
 		end
 	end
 	for i = 1, CLS_SLOTS do Show( ui.clsSlots[ i ], i <= n ) end
-	local x = CLS_X + ( n > 0 and ( n * CLS_STEP + CLS_GAP ) or 0 )
-	MC.Place( ui.cardInfo, { posX = x, sizeX = CARD_W - 12 - x } )
+	if classNick ~= nick or classCount ~= n then
+		classNick, classCount, measureNick = nick, n, n > 0
+		local reserved = n > 0 and n * CLS_STEP + CLS_GAP or 0
+		MC.Place( ui.cardNick, { sizeX = CARD_W - 12 - NICK_X - reserved } )
+		PlaceClasses( MC.CharLen( nick ) * 14 )
+	end
 end
 
 -- Высота блока заметки по её тексту (кэш на заметку: пересчёт только когда текст изменился).
@@ -492,7 +512,7 @@ local function NoteHeight( n )
 	local c = noteSize[ n ]
 	if c and c.t == n.t then return c.h end
 	local lines = MC.LineCount( n.t or "", math.floor( NOTE_TEXT_W * NOTE_FIT ) )
-	local h = math.min( NOTES_H, NOTE_TOP + lines * NOTE_LINE_H + NOTE_TEXT_PAD + NOTE_FOOT )
+	local h = math.min( 402, NOTE_TOP + lines * NOTE_LINE_H + NOTE_TEXT_PAD + NOTE_FOOT )
 	noteSize[ n ] = { t = n.t, h = h }
 	return h
 end
@@ -506,14 +526,24 @@ local function NotesFit( notes, off )
 		if not n then break end
 		local h = NoteHeight( n )
 		if i > 1 and y + h > NOTES_H then break end
-		hs[ i ] = h
+		hs[ i ] = math.min( h, NOTES_H )
 		y = y + h + NOTE_GAP
 	end
 	return hs
 end
 
 local function RenderNotes( notes )
-	SetText( ui.notesTitle, "Заметки" )
+	NOTES_Y, NOTES_H = expanded and 194 or 382, expanded and 402 or 214
+	local top = expanded and 157 or 345
+	for _, w in ipairs( { "NotesTitle", "NoteAdd", "NoteLimit" } ) do MC.Place( W( w ), { posY = top } ) end
+	MC.Place( W( "NotesArea" ), { posY = NOTES_Y, sizeY = NOTES_H } )
+	Show( W( "NoteAdd" ), #notes < 99 )
+	Show( W( "NoteLimit" ), #notes >= 99 )
+	Show( W( "NoteExpand" ), not expanded and #notes > 0 )
+	Show( W( "NoteFold" ), expanded )
+	Show( W( "NotesArea" ), true )
+	Show( ui.notesTitle, true )
+	SetText( ui.notesTitle, "Заметки  " .. #notes )
 	if notesOff > #notes - 1 then notesOff = math.max( 0, #notes - 1 ) end
 	-- после удаления или правки: если с предыдущей заметки всё до конца списка помещается — показываем с неё
 	while notesOff > 0 and ( notesOff - 1 ) + #NotesFit( notes, notesOff - 1 ) >= #notes do notesOff = notesOff - 1 end
@@ -525,8 +555,9 @@ local function RenderNotes( notes )
 			MC.Place( c.w, { posY = y, sizeY = h } )
 			MC.Place( c.text, { sizeY = h - NOTE_TOP - NOTE_FOOT } )
 			SetText( c.text, n.t or "" )
-			-- дата стоит слева от кнопок, места мало: у изменённой заметки — две даты без времени
-			SetText( c.date, n.e and ( MC.FmtDate( n.c ) .. " · изм. " .. MC.FmtDate( n.e ) ) or MC.FmtMin( n.c ) )
+			local stamp = MC.NoteTime( n.c, n.utc )
+			if n.e then stamp = stamp .. "  ·  изм. " .. MC.NoteTime( n.e, n.editedUtc ) end
+			SetText( c.date, stamp )
 			y = y + h + NOTE_GAP
 		end
 		Show( c.w, h ~= nil )
@@ -534,8 +565,17 @@ local function RenderNotes( notes )
 	Show( ui.notesEmpty, #notes == 0 )
 	Show( ui.notesEmptyAdd, #notes == 0 )
 	local more = #notes - notesOff - #hs
-	Show( ui.notesMore, more > 0 )
-	if more > 0 then SetText( ui.notesMore, "ещё " .. more .. " — прокрутите колесом" ) end
+	local track = W( "NoteTrack" )
+	Show( track, #notes > #hs )
+	if #notes > #hs then
+		local height = math.max( 18, math.floor( NOTES_H * #hs / #notes ) )
+		MC.Place( track, { posY = NOTES_Y, sizeY = NOTES_H } )
+		MC.Place( W( "NoteThumb" ), { posY = math.floor( ( NOTES_H - height ) * notesOff / ( #notes - #hs ) ), sizeY = height } )
+	end
+	local clipped = hs[ 1 ] and NoteHeight( notes[ notesOff + 1 ] ) > hs[ 1 ]
+	Show( ui.notesMore, more > 0 or clipped or false )
+	if clipped then SetText( ui.notesMore, "Разверните заметки для полного текста" )
+	elseif more > 0 then SetText( ui.notesMore, "ещё " .. more .. " — прокрутите колесом" ) end
 end
 
 local function RenderCard()
@@ -546,7 +586,7 @@ local function RenderCard()
 	SetText( ui.cardNick, r.name )
 	local parts = {}
 	local cls = DB.DictName( "cls", r.cls )
-	RenderClasses( DB.Classes( r ) )
+	RenderClasses( DB.Classes( r ), r.name )
 	if cls ~= "" then parts[ #parts + 1 ] = cls end
 	local shard = DB.DictName( "shard", r.sh )
 	if shard ~= "" then parts[ #parts + 1 ] = shard end
@@ -563,54 +603,70 @@ local function RenderCard()
 	SetText( ui.fields.guild, GuildName( gname, r.g == nil ) )
 	SetText( ui.fields.rank, ( gname and gname ~= "" and RankName( r.gr ) ) or "—" )
 	RenderArenas( r )
-	-- ники: текущий, затем прежние (новые сверху)
-	local names = r.names or {}
-	SetText( ui.namesTitle, "Ники" )
-	namesOff = math.max( 0, math.min( namesOff, #names - ( NAME_ROWS - 1 ) ) )
-	for i = 1, NAME_ROWS do
-		local row = ui.nameRows[ i ]
-		if i == 1 then
-			SetText( row.nick, r.name )
-			Show( row.w, true )
-		else
-			local k = namesOff + i - 1
-			local n = names[ k ]
-			if n then
-				SetText( row.nick, n.n )
-			end
-			Show( row.w, n ~= nil )
+	local icon = W( "GuildItem" )
+	local texture = r.liveIcon or ( r.tabard and MC.Tex( "GUILD_" .. r.tabard ) )
+	if texture then icon:SetBackgroundTexture( texture ) end
+	Show( icon, texture ~= nil )
+	local tier = ( { "I", "II", "III" } )[ r.tier or 0 ]
+	Show( W( "GuildTier" ), texture ~= nil and tier ~= nil )
+	SetText( W( "GuildTier" ), tier or "" )
+	for _, name in ipairs( { "FGuildLabel", "FGuildValue" } ) do
+		MC.Place( W( name ), { posX = texture and 50 or 0, sizeX = texture and 280 or 330 } )
+	end
+	local names, gh = r.names or {}, r.gh or {}
+	local total = #gh + ( r.g ~= nil and 1 or 0 )
+	SetText( ui.namesTitle, "Ники · " .. ( #names + 1 ) )
+	SetText( ui.guildsTitle, "Гильдии · " .. total )
+	for _, key in ipairs( { "TabHome", "TabNames", "TabGuilds" } ) do
+		SetVariant( W( key ), page == key and 1 or 0 )
+	end
+	Show( W( "Profile" ), page == "TabHome" and not expanded )
+	Show( W( "NamesArea" ), page == "TabNames" )
+	Show( W( "GuildsArea" ), page == "TabGuilds" )
+	namesOff = math.max( 0, math.min( namesOff, #names + 1 - NAME_ROWS ) )
+	guildsOff = math.max( 0, math.min( guildsOff, total - GUILD_ROWS ) )
+	for i, row in ipairs( ui.nameRows ) do
+		local index = i == 1 and 0 or namesOff + i - 1
+		local name = index == 0 and r.name or ( names[ index ] and names[ index ].n )
+		Show( row.w, name ~= nil )
+		if name then
+			SetText( row.nick, name )
+			SetText( row.num, tostring( #names + 1 - index ) )
 		end
 	end
-	-- гильдии: текущая (по последней встрече), затем прежние — каждая один раз,
-	-- с последним известным рангом в ней (история новые сверху, поэтому берём первое вхождение)
-	local gh = r.gh or {}
-	SetText( ui.guildsTitle, "Гильдии" )
-	local function rk( name, rank ) return ( name and name ~= "" and RankName( rank ) ) or "" end
-	local list = { { GuildName( gname, r.g == nil ), r.g ~= nil and rk( gname, r.gr ) or "" } }
-	local seenG = {}
-	if gname and gname ~= "" then seenG[ gname ] = true end
-	for _, e in ipairs( gh ) do
-		if e.g and e.g ~= "" and not seenG[ e.g ] then
-			seenG[ e.g ] = true
-			list[ #list + 1 ] = { e.g, rk( e.g, e.rk ) }
+	for i, row in ipairs( ui.guildRows ) do
+		local index = i == 1 and 0 or guildsOff + i - 1
+		local entry = index == 0 and { g = gname, rk = r.gr } or gh[ index ]
+		Show( row.w, entry ~= nil )
+		if entry then
+			SetText( row.nick, GuildName( entry.g, entry.g == nil ) )
+			SetText( row.num, total > 0 and tostring( total - index ) or "" )
+			SetText( row.rank, entry.g and entry.g ~= "" and RankName( entry.rk ) or "" )
 		end
 	end
-	guildsOff = math.max( 0, math.min( guildsOff, #list - GUILD_ROWS ) )
-	for i = 1, GUILD_ROWS do
-		local row = ui.guildRows[ i ]
-		local e = ( i == 1 ) and list[ 1 ] or list[ guildsOff + i ]
-		if e then
-			SetText( row.nick, e[ 1 ] )
-			SetText( row.rank, e[ 2 ] )
-		end
-		Show( row.w, e ~= nil )
+	if page == "TabHome" then
+		RenderNotes( r.notes or {} )
+	else
+		for _, name in ipairs( { "NotesTitle", "NoteAdd", "NoteLimit", "NoteFold", "NoteExpand",
+			"NoteTrack", "NotesEmpty", "NotesEmptyAdd", "NotesMore", "NotesArea" } ) do Show( W( name ), false ) end
+		for _, card in ipairs( ui.noteCards ) do Show( card.w, false ) end
 	end
-	RenderNotes( r.notes or {} )
+end
+
+function UI.OnTab( p )
+	if not cardRec or not p.widget then return end
+	page = p.widget:GetName()
+	RenderCard()
+end
+
+function UI.ExpandNotes()
+	expanded = not expanded
+	RenderCard()
 end
 
 function UI.OpenCard( r )
 	if not r then return end
-	if cardRec ~= r then notesOff, namesOff, guildsOff = 0, 0, 0 end
+	if cardRec ~= r then notesOff, namesOff, guildsOff, page, expanded = 0, 0, 0, "TabHome", false end
 	cardRec = r
 	selected = r
 	Show( ui.card, true )
@@ -647,14 +703,6 @@ local function RowIndex( w, prefix )
 	end
 	return nil
 end
-
-local FILTER_TIPS = {
-	FNeu = "Нейтральные. Повторный клик снимает фильтр",
-	FNeg = "Отрицательные. Повторный клик снимает фильтр",
-	FPos = "Положительные. Повторный клик снимает фильтр",
-	FNotes = "Только игроки с заметками",
-	FRecent = "Встреченные за последние 24 часа",
-}
 
 --------------------------------------------------------------------------------
 -- Подтверждение
@@ -734,7 +782,7 @@ end
 local function OpenTarget()
 	local r, err = MC.Game.TargetRecord()
 	if r then
-		SetText( W( "TargetError" ), "" )
+		FilterSummary()
 		listDirty = true
 		UI.OpenCard( r )
 		UI.Render()
@@ -756,9 +804,17 @@ end
 local FILTER_KEYS = { FNeu = "neu", FNeg = "neg", FPos = "pos", FNotes = "notes", FRecent = "recent" }
 function UI.OnFilter( params )
 	local name = params.widget and params.widget:GetName()
+	if name == "FAll" then
+		for k in pairs( filt ) do filt[ k ] = false end
+		FilterSummary()
+		offset, listDirty = 0, true
+		UI.Render()
+		return
+	end
 	local k = FILTER_KEYS[ name or "" ]
 	if not k then return end
-	filt[ k ] = not filt[ k ]       -- повторный клик снимает фильтр
+	filt[ k ] = not filt[ k ]
+	FilterSummary()
 	offset = 0
 	listDirty = true
 	UI.Render()
@@ -766,6 +822,7 @@ end
 
 function UI.OnReset()
 	for k in pairs( filt ) do filt[ k ] = false end
+	FilterSummary()
 	ui.searchEdit:SetText( WS( "" ) )
 	search, searchL = "", ""
 	offset = 0
@@ -876,7 +933,7 @@ function UI.OnRowMark( params )
 	local pl = ui.menu:GetPlacementPlain()
 	pl.posX = 20
 	local y = 44 + 90 + 4 + ( i - 1 ) * ROW_H + ROW_H
-	if y + 98 > 600 - 8 then y = y - ROW_H - 98 end
+	if y + 98 > 660 - 8 then y = y - ROW_H - 98 end
 	pl.posY = y
 	ui.menu:SetPlacementPlain( pl )
 	Show( ui.menu, true )
@@ -962,7 +1019,9 @@ local function OpenEditor( mode, index )
 	RenderEditor()
 end
 
-function UI.OnNoteAdd() OpenEditor( "add" ) end
+function UI.OnNoteAdd()
+	if cardRec and ( not cardRec.notes or #cardRec.notes < 99 ) then OpenEditor( "add" ) end
+end
 
 function UI.OnNoteEdit( params )
 	local i = NoteIndex( params )
@@ -1088,6 +1147,14 @@ function UI.OnSecond()
 		UI.Render()
 	elseif ui.main and ui.main:IsVisible() and MC.tick % 3 == 0 then
 		SetText( ui.countText, MC.Num( DB.Count() ) )
+	end
+	if measureNick and cardRec and ui.card:IsVisible() and not cardDirty then
+		local rect = ui.cardNick:GetTextRect()
+		-- Ожидаем: ник ещё не отрисован — до следующего тика используем оценку.
+		if rect and rect.sizeX and rect.sizeX > 0 then
+			PlaceClasses( rect.sizeX )
+			measureNick = false
+		end
 	end
 	if cardDirty then RenderCard() end
 end

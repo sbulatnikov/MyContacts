@@ -4,7 +4,7 @@
 -- Без опроса по таймеру и без подписок на отдельных игроков: только общие события.
 -- Новые записи — только с постоянным ID: группа, отряд, личка (входящая и исходящая),
 -- любой канал чата (настройка collectChat).
--- Рядом, цель, осмотр — только обновляют тех, кто уже есть в базе.
+-- Встречи и осмотр используют только подтверждённую связь объекта с UID.
 -- Рейтинг арен 3х3, 6х6 и «Зарубы» читается там же и по тем же правилам, что рейтинг экипировки:
 -- при встрече, у игрока рядом; сам по себе новых записей не создаёт.
 --------------------------------------------------------------------------------
@@ -13,8 +13,9 @@ local G = MC.Game
 local DB = MC.DB
 local S = MC.S
 
-local myId, myName, myNameL, myShard = nil, "", "", ""
-local roster = nil          -- [ник_lower] = true; nil — состав ещё не снят (первый снимок без предупреждений)
+local myId, myShard = nil, ""
+local links, selfUid = {}, nil
+local roster = nil          -- [UID] = true; nil — состав ещё не снят (первый снимок без предупреждений)
 local rosterDirty = false
 local guildNames = nil      -- [ник_lower] = true
 local lastWarn = setmetatable( {}, { __mode = "k" } )   -- [запись] = секунды последнего показанного предупреждения о личке
@@ -25,8 +26,7 @@ G.groupNegative = {}        -- ники отрицательных в нашей
 --------------------------------------------------------------------------------
 function G.Init()
 	myId = avatar.GetId()
-	myName = MC.MyName()
-	myNameL = MC.Lower( myName )
+	links, selfUid = {}, DB.UidOf( avatar.GetUniqueId() )
 	myShard = S( mission.GetShardName() )
 end
 
@@ -110,18 +110,56 @@ end
 -- Гильдия и ранг игрока рядом: строка гильдии ("" — без гильдии) и ранг; nil — игра данных не дала
 local function GuildOf( id )
 	local info = unit.GetGuildInfo( id )
-	-- Ожидаем: GetGuildInfo возвращает nil, если игрок не в гильдии
-	if type( info ) ~= "table" then return "", 0 end
-	local name = S( info.name )
-	if name == "" then return "", 0 end
-	return name, tonumber( info.rank ) or 0
+	-- Ожидаем: при недоступности гильдии не стираем прежние данные.
+	if type( info ) ~= "table" or info.name == nil then return nil end
+	return S( info.name ), tonumber( info.rank )
 end
 
--- Сервер игрока, если его не видно: ищем такой ник в базе (если он один), иначе свой
-local function ResolveShard( name )
-	local list = DB.FindAllByName( name )
-	if #list == 1 then return DB.DictName( "shard", list[ 1 ].sh ) end
-	return myShard
+local function Live( id )
+	return id and id ~= myId and object.IsExist( id ) and object.IsPlayer( id ) and not unit.IsPet( id )
+end
+
+-- Объект разрешается только по паре из события чата или текущего состава.
+local function Bind( id, u )
+	local key = DB.UidOf( u )
+	if not key or key == selfUid or not Live( id ) then return nil end
+	if links[ id ] == false or ( links[ id ] and DB.UidOf( links[ id ] ) ~= key ) then
+		links[ id ] = false
+		return nil
+	end
+	links[ id ] = u
+	return u
+end
+
+local function Confirm( id, expected, rosterApi )
+	if not Live( id ) or links[ id ] == false then return nil end
+	local api
+	if raid.IsExist() then
+		if raid.IsPlayerInAvatarsRaid( id ) then api = raid end
+	elseif group.IsExist() and group.IsCreatureInGroup( id ) then api = group end
+	if rosterApi and api ~= rosterApi then return nil end
+	if api then
+		local m = api.GetMemberInfo( id )
+		if not m or m.id ~= id or ( api == group and m.state == GROUP_MEMBER_STATE_MERC ) then return nil end
+		if expected and DB.UidOf( m.uniqueId ) ~= DB.UidOf( expected ) then
+			links[ id ] = false
+			return nil
+		end
+		return Bind( id, m.uniqueId )
+	end
+	if expected then return Bind( id, expected ) end
+	return links[ id ]
+end
+
+function G.ClearLinks()
+	links, roster, rosterDirty = {}, nil, false
+	for _, r in pairs( DB.players ) do r.liveIcon = nil end
+end
+
+-- Сервер игрока, по подтверждённому UID
+local function ResolveShard( u )
+	local r = DB.FindByUid( DB.UidOf( u ) )
+	return r and DB.DictName( "shard", r.sh ) or myShard
 end
 
 --------------------------------------------------------------------------------
@@ -139,7 +177,7 @@ local function RenameNotice( old, r )
 end
 
 local function Touched( r, isNew, old )
-	if old then RenameNotice( old, r ) end
+	if old and old ~= "Лоб Буйных" and old ~= "Матрёна Коновалова" then RenameNotice( old, r ) end
 	if r then MC.UI.DataChanged( r ) end
 	return r
 end
@@ -147,7 +185,7 @@ end
 --------------------------------------------------------------------------------
 -- Игроки рядом
 --------------------------------------------------------------------------------
-local function SeenUnit( id, how, now )
+local function SeenUnit( id, how, now, gear )
 	if id == nil or id == myId then return end
 	-- Ожидаем: юнит из события или списка мог уже уйти из видимости — тогда пропускаем
 	if not object.IsExist( id ) then return end
@@ -158,26 +196,28 @@ local function SeenUnit( id, how, now )
 	local shard = S( unit.GetPlayerShardName( id ) )
 	if shard == "" then shard = myShard end
 	now = now or MC.NowMin() or 0
-	local known = DB.FindByName( name, DB.DictId( "shard", shard ) )
-	if not known then
-		-- у игрока рядом нет постоянного ID: новых не записываем.
-		-- Цель — явное действие пользователя («Карточка игрока в цели»): добавляем по нику, как вручную
-		if how ~= "t" then return end
-		known = DB.AddManual( name, shard )
+	local u = Confirm( id )
+	local known = DB.FindByUid( DB.UidOf( u ) )
+	if not u then
+		if how == "t" then return DB.AddManual( name, shard ) end
+		return
 	end
+	if not known and how ~= "t" and not gear then return end
 	-- недавно виденного не перечитываем (без лишних вызовов API),
 	-- если класс и гильдия уже известны: запись из группы или лички заполняется при первой встрече рядом
-	if how == "n" and now - ( known.seen or 0 ) < 10 and ( known.cls or 0 ) ~= 0 and known.g ~= nil then return known end
+	if not gear and how == "n" and now - ( known.seen or 0 ) < 10 and ( known.cls or 0 ) ~= 0 and known.g ~= nil then return known end
 	local gname, grank = GuildOf( id )
 	local a3, a6, z3 = ArenaRating( id )
 	local r, isNew, old = DB.Touch( {
-		name = name, shard = shard, fac = FactionOf( id ), cls = ClassOf( id ), gs = GearScore( id ), how = how or "n",
+		name = name, shard = shard, uid = u, create = true, tabard = gear and gear.kind, tier = gear and gear.tier,
+		fac = FactionOf( id ), cls = ClassOf( id ), gs = GearScore( id ), how = how or "n",
 		guild = gname, rank = grank, a3 = a3, a6 = a6, z3 = z3,
 	}, now )
 	return Touched( r, isNew, old )
 end
 
 function G.OnUnitsChanged( p )
+	for _, id in pairs( p and p.despawned or {} ) do links[ id ] = nil end
 	if not MC.cfg.collectNear then return end
 	local list = p and p.spawned
 	if type( list ) ~= "table" then return end
@@ -197,7 +237,7 @@ end
 -- Карточка игрока в цели
 function G.TargetRecord()
 	local id = avatar.GetTarget()
-	if not id then return nil, "Нет цели" end
+	if not id or not object.IsExist( id ) then return nil, "Нет цели" end
 	if id == myId then return nil, "В цели — вы сами" end
 	if not object.IsPlayer( id ) then return nil, "Цель — не игрок" end
 	local r = SeenUnit( id, "t" )
@@ -209,7 +249,7 @@ end
 -- Есть ли сейчас в цели другой игрок (для вида кнопки)
 function G.HasPlayerTarget()
 	local id = avatar.GetTarget()
-	return id ~= nil and id ~= myId and object.IsPlayer( id ) and true or false
+	return Live( id ) and true or false
 end
 
 --------------------------------------------------------------------------------
@@ -219,15 +259,17 @@ local function IsVisibleNPC( id )
 	return id ~= nil and object.IsExist( id ) and not object.IsPlayer( id )
 end
 
-local function Members()
+local function Members( only )
 	local res = {}
 	local function add( m, isGroup )
 		if type( m ) ~= "table" then return end
 		-- У наёмника может быть UID игрока даже без видимого объекта.
 		if isGroup and m.state == GROUP_MEMBER_STATE_MERC then return end
-		if IsVisibleNPC( m.id ) then return end
+		local key = DB.UidOf( m.uniqueId )
+		if not key or key == selfUid or ( only and ( not only[ key ] or only[ key ] ~= m.id ) ) or IsVisibleNPC( m.id ) then return end
+		if m.id and object.IsExist( m.id ) and not Confirm( m.id, m.uniqueId, isGroup and group or raid ) then return end
 		local name = S( m.name )
-		if name == "" or MC.Lower( name ) == myNameL then return end
+		if name == "" then return end
 		res[ #res + 1 ] = { name = name, uid = m.uniqueId, id = m.id, cls = m.className }
 	end
 	if raid.IsExist() then
@@ -250,20 +292,28 @@ function G.MarkRoster()
 	rosterDirty = true
 end
 
-local function ProcessRoster()
+-- Частые CHANGED объединяем за один тик. Полную сверку запускают структурные события.
+local changedMembers = {}
+function G.MemberChanged( p )
+	local key = p and DB.UidOf( p.uniqueId )
+	if not key or not p.id then G.MarkRoster() return end
+	if key ~= selfUid then changedMembers[ key ] = p.id end
+end
+
+local function ProcessRoster( only )
 	rosterDirty = false
 	local silent = roster == nil
 	local now = MC.NowMin()
-	local new = {}
+	local new = only and roster or {}
 	local negative = {}
-	for _, m in ipairs( Members() ) do
-		local l = MC.Lower( m.name )
-		new[ l ] = true
+	for _, m in ipairs( Members( only ) ) do
+		local l = DB.UidOf( m.uid )
 		-- Ожидаем: объект участника недоступен или не является игроком — пропускаем чтение данных юнита
 		local near = m.id ~= nil and object.IsExist( m.id ) and object.IsPlayer( m.id )
 		local shard = near and S( unit.GetPlayerShardName( m.id ) ) or ""
-		if shard == "" then shard = ResolveShard( m.name ) end
+		if shard == "" then shard = ResolveShard( m.uid ) end
 		local isJoin = not silent and not roster[ l ]
+		new[ l ] = true
 		local info = { name = m.name, shard = shard, uid = m.uid, how = "g", create = true }
 		if not isJoin then info.noSeen = true end
 		if near then
@@ -276,11 +326,17 @@ local function ProcessRoster()
 		local r, isNew, old = DB.Touch( info, now )
 		Touched( r, isNew, old )
 		if r and r.mark == -1 then
-			negative[ #negative + 1 ] = r.name
+			if not only then negative[ #negative + 1 ] = r.name end
 			if isJoin and MC.cfg.warnGroup then Warn( r ) end
 		end
 	end
 	roster = new
+	if only then
+		for key in pairs( new ) do
+			local r = DB.FindByUid( key )
+			if r and r.mark == -1 then negative[ #negative + 1 ] = r.name end
+		end
+	end
 	G.groupNegative = negative
 	MC.UI.RenderButton()
 end
@@ -317,7 +373,8 @@ function G.OnGuildMemberAdded( p )
 	if guildNames[ l ] then return end
 	guildNames[ l ] = true
 	if not MC.cfg.warnGuild then return end
-	local r = DB.FindByName( name, DB.DictId( "shard", myShard ) )
+	local member = p.id and guild.IsExist() and guild.GetMemberInfo( p.id )
+	local r = member and DB.FindByUid( DB.UidOf( Confirm( member.playerId ) ) )
 	if r and r.mark == -1 then Warn( r ) end
 end
 
@@ -347,7 +404,7 @@ end
 local function AddUnitInfo( info, id )
 	if id == nil or id == myId then return info end
 	-- Ожидаем: автор далеко или уже ушёл из видимости — данные юнита не читаем
-	if not object.IsExist( id ) or not object.IsPlayer( id ) then return info end
+	if not Confirm( id, info.uid ) then return info end
 	info.fac, info.cls, info.gs = FactionOf( id ), ClassOf( id ), GearScore( id )
 	info.guild, info.rank = GuildOf( id )
 	info.a3, info.a6, info.z3 = ArenaRating( id )
@@ -355,21 +412,26 @@ local function AddUnitInfo( info, id )
 end
 
 function G.OnChatMessage( p )
+	local u, id = p.senderUniqueId, p.senderId
+	if p.isEcho then u, id = p.recipientUniqueId, p.recipientId end
+	local key = DB.UidOf( u )
+	if not key or key == selfUid or IsVisibleNPC( id ) then return end
+	if id and object.IsExist( id ) and not Confirm( id, u ) then return end
 	local sender = S( p.sender )
 	local whisper = IsWhisper( p.chatType )
 	if p.isEcho then
 		if not whisper then return end
 		local to = S( p.recipient )
 		if to == "" then return end
-		local r, isNew, old = DB.Touch( AddUnitInfo( { name = to, shard = ResolveShard( to ), uid = p.recipientUniqueId, how = "w",
+		local r, isNew, old = DB.Touch( AddUnitInfo( { name = to, shard = ResolveShard( p.recipientUniqueId ), uid = p.recipientUniqueId, how = "w",
 			create = true }, p.recipientId ) )
 		Touched( r, isNew, old )
 		if r and r.mark == -1 and MC.cfg.warnWhisperOut then WarnWhisper( r ) end
 		return
 	end
-	if sender == "" or MC.Lower( sender ) == myNameL or IsVisibleNPC( p.senderId ) then return end
+	if sender == "" then return end
 	local shard = S( p.shard )
-	if shard == "" then shard = ResolveShard( sender ) end
+	if shard == "" then shard = ResolveShard( p.senderUniqueId ) end
 	if whisper then
 		local r, isNew, old = DB.Touch( AddUnitInfo( { name = sender, shard = shard, uid = p.senderUniqueId, how = "w", create = true }, p.senderId ) )
 		Touched( r, isNew, old )
@@ -395,8 +457,34 @@ function G.OnInspectStarted()
 	-- Ожидаем: в PvP-активностях с голосованием за изгнание осмотр аддонам недоступен
 	if not avatar.IsInspectAllowed() then return end
 	local info = avatar.GetInspectInfo()
-	local id = type( info ) == "table" and info.playerId
-	if id then SeenUnit( id, "n" ) end
+	local id = type( info ) == "table" and info.playerId or nil
+	if not Confirm( id ) then return end
+	local gear = {}
+	local slots = unit.GetEquipmentItemIds( id, ITEM_CONT_EQUIPMENT )
+	local item = slots and slots[ DRESS_SLOT_TABARD ]
+	local detail = item and itemLib.GetItemInfo( item )
+	if detail then
+		local name = MC.Lower( S( detail.name ) )
+		for part, kind in pairs( { ["воевод"] = "WarlordBanner", ["хранител"] = "GuardianBanner",
+			["тактик"] = "BannerTactics", ["накидк"] = "Common" } ) do
+			if string.find( name, part, 1, true ) then gear.kind = kind break end
+		end
+		if gear.kind == "Common" then
+			if string.find( name, "чемпион", 1, true ) then gear.kind = "Champion" end
+			gear.tier = 0
+		elseif gear.kind then
+			local level = itemLib.GetLevel( item ) or detail.level
+			if level == 1 or level == 2 or level == 3 then gear.tier = level end
+		end
+		gear.icon = detail.icon
+	end
+	local r = SeenUnit( id, "n", nil, gear )
+	if r and gear.kind then r.liveIcon = gear.icon end
+end
+
+function G.OnDataChanged( p )
+	local id = p.playerId or p.unitId
+	if Live( id ) and links[ id ] then SeenUnit( id, "u" ) end
 end
 
 --------------------------------------------------------------------------------
@@ -404,7 +492,9 @@ end
 --------------------------------------------------------------------------------
 local flushIn = 60
 function G.OnSecond()
-	if rosterDirty then ProcessRoster() end
+	if rosterDirty then ProcessRoster()
+	elseif roster and next( changedMembers ) then ProcessRoster( changedMembers ) end
+	if next( changedMembers ) then changedMembers = {} end
 	flushIn = flushIn - 1
 	if flushIn <= 0 then
 		flushIn = 60
@@ -418,6 +508,7 @@ end
 
 -- первый снимок состава — без предупреждений
 function G.Start()
+	changedMembers = {}
 	G.Init()
 	G.InitGuild()
 	ProcessRoster()

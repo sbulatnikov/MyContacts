@@ -61,6 +61,8 @@ local CLICKS = {
 	mc_empty_add = UI.OnEmptyAdd,
 	mc_card_close = UI.CloseCard,
 	mc_card_mark = UI.OnCardMark,
+	mc_tab = UI.OnTab,
+	mc_note_expand = UI.ExpandNotes,
 	mc_note_add = UI.OnNoteAdd,
 	mc_note_edit = UI.OnNoteEdit,
 	mc_note_del = UI.OnNoteDel,
@@ -239,13 +241,19 @@ common.RegisterEventHandler( function( p )
 end, "AOPANEL_BUTTON_RIGHT_CLICK" )
 
 local function Start()
-	if started then return end
+	if started then
+		if MC.UI.ui.main then G.ClearLinks() G.Start() end
+		return
+	end
 	started = true
 	local t0 = MC.NowMs() --@debug
 	MC.Cfg.Load()
 	MC.Probe.PerfInstall() --@debug
-	DB.Load()
-	if MC.cfg.cleanup then
+	if not DB.Load() then
+		MC.Chat( "Не удалось прочитать формат базы. Работа остановлена, данные сохранены без изменений.", "warning" )
+		return
+	end
+	if MC.cfg.cleanup and not DB.upgrading then
 		local n = DB.Cleanup( MC.cfg.cleanupDays, MC.cfg.maxPlain )
 		if n > 0 then MC.Log( "очистка при входе: удалено", n ) end --@debug
 	end
@@ -285,7 +293,11 @@ local function Start()
 	On( "EVENT_SECOND_TIMER", function() CheckPanel() OnSecond() end )
 	On( "EVENT_UNKNOWN_SLASH_COMMAND", OnSlash )
 	On( "EVENT_UNITS_CHANGED", G.OnUnitsChanged )
+	On( "EVENT_UNIT_GUILD_CHANGED", G.OnDataChanged )
+	On( "EVENT_PLAYER_GEAR_SCORE_CHANGED", G.OnDataChanged )
 	On( "EVENT_CHAT_MESSAGE", G.OnChatMessage )
+	On( "EVENT_GROUP_MEMBER_CHANGED", G.MemberChanged )
+	On( "EVENT_RAID_MEMBER_CHANGED", G.MemberChanged )
 	for _, ev in ipairs( { "EVENT_GROUP_MEMBER_ADDED", "EVENT_GROUP_MEMBER_REMOVED", "EVENT_GROUP_APPEARED", "EVENT_GROUP_DISAPPEARED",
 		"EVENT_GROUP_CONVERTED", "EVENT_GROUP_CHANGED", "EVENT_RAID_MEMBER_ADDED", "EVENT_RAID_MEMBER_REMOVED", "EVENT_RAID_APPEARED",
 		"EVENT_RAID_DISAPPEARED", "EVENT_RAID_CHANGED" } ) do
@@ -304,7 +316,7 @@ local function Start()
 	-- Ожидаем: события EVENT_AVATAR_DESTROYED нет в документации, но подписка на него проходит без ошибок.
 	-- Если клиент перестанет его знать, ошибка подписки попадёт в mods.txt; подписка стоит последней,
 	-- чтобы не сорвать остальной запуск. База всё равно пишется раз в минуту и при закрытии окна.
-	On( "EVENT_AVATAR_DESTROYED", function() if DB.IsDirty() then DB.Flush() end end )
+	On( "EVENT_AVATAR_DESTROYED", function() G.ClearLinks() if DB.IsDirty() then DB.Flush() end end )
 	InitPanel()
 end
 

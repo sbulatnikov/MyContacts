@@ -70,6 +70,7 @@ function Widget.IsVisible( w ) return w.visible end
 function Widget.SetVal( w, tag, v ) w.val = v.s end
 function Widget.SetVariant( w, v ) w.variant = v end
 function Widget.SetBackgroundTexture( w, t ) w.tex = t end
+function Widget.GetTextRect( w ) return { sizeX = w.textWidth or 0 } end
 function Widget.GetPlacementPlain( w ) return deep( w.pl ) end
 function Widget.SetPlacementPlain( w, p ) w.pl = deep( p ) end
 function Widget.GetRealRect( w ) return { x1 = 10, y1 = 10, x2 = 50, y2 = 30 } end
@@ -113,7 +114,7 @@ unit = {
 	GetFactionId = function( id ) local u = id == ME.id and ME or UNITS[ id ] return { GetInfo = function() return { name = WSt( u.fac ) } end } end,
 	GetClass = function( id ) return { className = UNITS[ id ].cls } end,
 	GetGearScore = function( id ) return UNITS[ id ].gs end,
-	GetGuildInfo = function( id ) local g = UNITS[ id ].guild if not g then return nil end return { name = WSt( g ), rank = UNITS[ id ].rank } end,
+	GetGuildInfo = function( id ) local g = UNITS[ id ].guild if not g then return {name=WSt("")} end return { name = WSt( g ), rank = UNITS[ id ].rank } end,
 }
 mission = { GetShardName = function() return WSt( "Нить судьбы" ) end }
 cartographer = { GetCurrentZoneInfo = function() return { zoneName = WSt( STATE.zone or "Новоград" ) } end }
@@ -123,6 +124,14 @@ group = { GetMembers = function()
 	for _, m in ipairs( STATE.group ) do t[ #t + 1 ] = { name = WSt( m.name ), uniqueId = m.uid, id = m.id, state = m.state } end
 	return t
 end }
+group.IsExist = function() return #STATE.group > 0 end
+group.GetMemberInfo = function( id )
+	for _, m in ipairs( group.GetMembers() ) do if m.id == id then return m end end
+end
+group.IsCreatureInGroup = function( id ) return group.GetMemberInfo( id ) ~= nil end
+DRESS_SLOT_TABARD, ITEM_CONT_EQUIPMENT = 10, 1
+unit.GetEquipmentItemIds = function() return { [10] = STATE.tabard } end
+itemLib = { GetItemInfo = function( v ) return v end, GetLevel = function( v ) return v.level end }
 raid = { IsExist = function() return false end }
 guild = {
 	IsExist = function() return true end,
