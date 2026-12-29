@@ -781,6 +781,20 @@ do
 	STATE.group = { { name="Док", uid=uid, id=id }, { name="Наёмник", uid=uid, state=GROUP_MEMBER_STATE_MERC } }
 	EVENTS.EVENT_GROUP_MEMBER_CHANGED( {} ) second()
 	local p = db.FindByUid( db.UidOf(uid) )
+	-- При смене лидера у наёмника остаётся UID нанимателя. После выхода
+	-- игрока в очереди может остаться событие с этим же UID.
+	local owner, merc = STATE.group[1], STATE.group[2]
+	merc.id = 956
+	STATE.group = { merc, owner }
+	EVENTS.EVENT_GROUP_MEMBER_CHANGED( {id=merc.id, uniqueId=uid} )
+	EVENTS.EVENT_GROUP_CHANGED( {} ) second()
+	STATE.group = { merc }
+	EVENTS.EVENT_GROUP_MEMBER_REMOVED( {id=id, uniqueId=uid} )
+	EVENTS.EVENT_GROUP_MEMBER_CHANGED( {id=merc.id, uniqueId=uid} ) second()
+	check( p.name == "Док" and not (p.names and p.names[1]) and db.FindByUid(db.UidOf(uid)) == p,
+		"общий UID при перестановке и выходе участника не переносит имя наёмника" )
+	STATE.group = { owner, merc }
+	EVENTS.EVENT_GROUP_CHANGED( {} ) second()
 	STATE.inspect = id
 	for i, name in ipairs( { "Воеводы", "Хранителя", "Тактика" } ) do
 		STATE.tabard = { name = "Знамя " .. name, level=i }
